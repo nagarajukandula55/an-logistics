@@ -1,18 +1,15 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
-import { notifyOpsTelegram } from "@/lib/telegram";
+import { escapeTelegramHtml, notifyOpsTelegram } from "@/lib/telegram";
 import { AgreementStatus, TelegramNotificationEvent } from "@prisma/client";
 
-// Daily reminder for Agreements coming up for renewal — scheduled via
-// vercel.json's crons entry, same Authorization: Bearer $CRON_SECRET check
-// as sync-tracking. Notifies AGREEMENTS_NOTIFY_EMAIL and the
+// Daily reminder for Agreements coming up for renewal - scheduled via
+// .github/workflows/operations-scheduled.yml. Notifies AGREEMENTS_NOTIFY_EMAIL and the
 // AGREEMENT_RENEWAL_DUE Telegram group (Settings -> Telegram notifications)
-// once per agreement (renewalReminderSentAt guards against re-sending every
-// run) for any SIGNED agreement whose renewalDate falls within the next 30
-// days. Both channels are independently best-effort — reminderSentAt is set
-// after attempting both regardless of whether either is configured, so a
-// misconfigured channel doesn't cause daily re-attempts forever.
+// for any SIGNED agreement whose renewalDate falls within the next 30 days.
+// renewalReminderSentAt is written only after configured channels succeed;
+// failed deliveries are returned for the next scheduled retry.
 const REMINDER_WINDOW_DAYS = 30;
 
 export async function GET(req: Request) {
@@ -34,19 +31,28 @@ export async function GET(req: Request) {
 
   const internalEmail = process.env.AGREEMENTS_NOTIFY_EMAIL;
   let notified = 0;
+  const failed: string[] = [];
 
   for (const agreement of dueAgreements) {
-    if (internalEmail) {
-      await sendEmail({
+    const emailSent = !internalEmail || await sendEmail({
         to: internalEmail,
         subject: `Agreement renewal due — ${agreement.customer.name}`,
         html: `<p>The ${agreement.kind} agreement with <b>${agreement.customer.name}</b> is due for renewal on ${agreement.renewalDate!.toDateString()}. Reach out to arrange a new agreement/e-sign.</p>`,
       });
+    let telegramSent = false;
+    try {
+      await notifyOpsTelegram(
+        TelegramNotificationEvent.AGREEMENT_RENEWAL_DUE,
+        `Agreement renewal due - <b>${escapeTelegramHtml(agreement.customer.name)}</b> (${agreement.kind}), due ${agreement.renewalDate!.toDateString()}.`,
+      );
+      telegramSent = true;
+    } catch (error) {
+      console.error(`[notifications] renewal Telegram alert failed for agreement ${agreement.id}:`, error);
     }
-    await notifyOpsTelegram(
-      TelegramNotificationEvent.AGREEMENT_RENEWAL_DUE,
-      `Agreement renewal due — <b>${agreement.customer.name}</b> (${agreement.kind}), due ${agreement.renewalDate!.toDateString()}.`,
-    );
+    if (!emailSent || !telegramSent) {
+      failed.push(agreement.id);
+      continue;
+    }
     await prisma.agreement.update({
       where: { id: agreement.id },
       data: { renewalReminderSentAt: new Date() },
@@ -54,5 +60,5 @@ export async function GET(req: Request) {
     notified++;
   }
 
-  return NextResponse.json({ checked: dueAgreements.length, notified });
+  return NextResponse.json({ checked: dueAgreements.length, notified, failed });
 }

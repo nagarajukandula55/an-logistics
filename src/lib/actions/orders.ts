@@ -8,11 +8,11 @@ import { generateTrackingCode } from "@/lib/tracking-code";
 import { OrderStatus, TelegramNotificationEvent } from "@prisma/client";
 import { optionalPincodeSchema } from "@/lib/validation";
 import { requireTenantSession } from "@/lib/tenant";
-import { notifyTenantOnStatusChange, notifyCustomerOnStatusChange, notifyOpsOnStatusChange } from "@/lib/webhooks";
+import { dispatchOrderStatusNotifications } from "@/lib/webhooks";
 import { calculateVolumetricWeight } from "@/lib/volumetric-weight";
 import { getSignedCustomerSellPrice, hasSignedCustomerRateAgreement } from "@/lib/sell-pricing";
 import { determineZone } from "@/lib/zone";
-import { notifyOpsTelegram } from "@/lib/telegram";
+import { escapeTelegramHtml, notifyOpsTelegram } from "@/lib/telegram";
 import { isGoogleDriveConfigured } from "@/lib/google-drive";
 import { importBytesAsManagedFile, importUrlAsManagedFile } from "@/lib/managed-files";
 
@@ -225,9 +225,7 @@ export async function advanceOrderStatusAction(formData: FormData) {
     }
     return [updated, updated.statusEvents[0]] as const;
   });
-  notifyTenantOnStatusChange(order, event).catch(() => {});
-  notifyCustomerOnStatusChange(order, event).catch(() => {});
-  notifyOpsOnStatusChange(order, event).catch(() => {});
+  await dispatchOrderStatusNotifications(order, event);
 
   revalidatePath(`/orders/${orderId}`);
   revalidatePath("/orders");
@@ -275,10 +273,8 @@ export async function completeManualCourierBookingAction(formData: FormData) {
     }
   }
   const updatedOrder = { ...order, providerRef, providerLabelUrl: partnerDocumentUrl, bookingState: "CONFIRMED" };
-  notifyTenantOnStatusChange(updatedOrder, event).catch(() => {});
-  notifyCustomerOnStatusChange(updatedOrder, event).catch(() => {});
-  notifyOpsOnStatusChange(updatedOrder, event).catch(() => {});
-  void notifyOpsTelegram(TelegramNotificationEvent.AGENT_ALERT, `<b>Manual courier booking completed</b>\n${order.trackingCode}\nDocket: ${providerRef}${labelUrl ? `\nDocument: ${labelUrl}` : "\nDocument: not attached"}`);
+  await dispatchOrderStatusNotifications(updatedOrder, event);
+  await notifyOpsTelegram(TelegramNotificationEvent.AGENT_ALERT, `<b>Manual courier booking completed</b>\n${escapeTelegramHtml(order.trackingCode)}\nDocket: ${escapeTelegramHtml(providerRef)}${labelUrl ? `\nDocument: ${escapeTelegramHtml(labelUrl)}` : "\nDocument: not attached"}`).catch((error) => console.error("[notifications] manual booking alert failed:", error));
   revalidatePath(`/orders/${orderId}`);
   revalidatePath("/orders");
 }
@@ -328,9 +324,7 @@ export async function capturePodAction(formData: FormData) {
     if (order.vehicleId) await tx.vehicle.update({ where: { id: order.vehicleId }, data: { status: "AVAILABLE" } });
     return updated.statusEvents[0];
   });
-  notifyTenantOnStatusChange(order, event).catch(() => {});
-  notifyCustomerOnStatusChange(order, event).catch(() => {});
-  notifyOpsOnStatusChange(order, event).catch(() => {});
+  await dispatchOrderStatusNotifications(order, event);
 
   revalidatePath(`/orders/${orderId}`);
   revalidatePath("/orders");

@@ -7,7 +7,7 @@ import { getCourierProvider } from "@/lib/courier-providers/registry";
 import { computePlatformFee, getEffectiveCommission } from "@/lib/courier-queries";
 import { OrderAssignmentMethod, OrderFulfillmentType, OrderStatus } from "@prisma/client";
 import { calculateVolumetricWeight } from "@/lib/volumetric-weight";
-import { notifyTenantOnStatusChange, notifyCustomerOnStatusChange, notifyOpsOnStatusChange } from "@/lib/webhooks";
+import { dispatchOrderStatusNotifications } from "@/lib/webhooks";
 
 const bodySchema = z.object({
   externalOrderId: z.string().optional(),
@@ -87,9 +87,7 @@ export async function POST(req: Request) {
   });
   const createdEvent = await prisma.orderStatusEvent.findFirst({ where: { orderId: order.id }, orderBy: { createdAt: "desc" } });
   if (createdEvent) {
-    notifyTenantOnStatusChange(order, createdEvent).catch(() => {});
-    notifyCustomerOnStatusChange(order, createdEvent).catch(() => {});
-    notifyOpsOnStatusChange(order, createdEvent).catch(() => {});
+    await dispatchOrderStatusNotifications(order, createdEvent);
   }
 
   if (!data.courierPartnerId || !data.courierBranchId) {
@@ -166,9 +164,7 @@ export async function POST(req: Request) {
   });
   const assignedEvent = await prisma.orderStatusEvent.findFirst({ where: { orderId: updated.id }, orderBy: { createdAt: "desc" } });
   if (assignedEvent) {
-    notifyTenantOnStatusChange(updated, assignedEvent).catch(() => {});
-    notifyCustomerOnStatusChange(updated, assignedEvent).catch(() => {});
-    notifyOpsOnStatusChange(updated, assignedEvent).catch(() => {});
+    await dispatchOrderStatusNotifications(updated, assignedEvent);
   }
 
   return NextResponse.json({

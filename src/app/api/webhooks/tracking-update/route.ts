@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
-import { notifyTenantOnStatusChange, notifyCustomerOnStatusChange, notifyOpsOnStatusChange } from "@/lib/webhooks";
+import { dispatchOrderStatusNotifications } from "@/lib/webhooks";
 import { mapDtdcStatus } from "@/lib/courier-providers/dtdc-status";
 
 // DTDC's "Consignment Status Webhook" (Shipsy platform) pushes status
@@ -64,9 +64,7 @@ export async function POST(req: Request) {
     include: { statusEvents: { orderBy: { createdAt: "desc" }, take: 1 } },
   });
 
-  notifyTenantOnStatusChange(updated, updated.statusEvents[0]).catch(() => {});
-  notifyCustomerOnStatusChange(updated, updated.statusEvents[0]).catch(() => {});
-  notifyOpsOnStatusChange(updated, updated.statusEvents[0]).catch(() => {});
+  await dispatchOrderStatusNotifications(updated, updated.statusEvents[0]);
 
   return NextResponse.json({ success: true });
 }

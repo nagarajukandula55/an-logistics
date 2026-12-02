@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { AgreementStatus, TelegramNotificationEvent } from "@prisma/client";
 import { sendEmail } from "@/lib/email";
-import { notifyOpsTelegram } from "@/lib/telegram";
+import { escapeTelegramHtml, notifyOpsTelegram } from "@/lib/telegram";
 import { isGoogleDriveConfigured } from "@/lib/google-drive";
 import { importBytesAsManagedFile } from "@/lib/managed-files";
 
@@ -90,7 +90,11 @@ export async function sendAgreementForSignature(agreementId: string): Promise<vo
   }
   if (!["inprogress", "completed"].includes(remoteStatus)) throw new Error("Zoho has not confirmed sending. Check the envelope status.");
   const changed = await prisma.agreement.updateMany({ where: { id: agreementId, status: "SENDING" }, data: { status: "SENT", sentAt: new Date() } });
-  if (changed.count) await notifyOpsTelegram(TelegramNotificationEvent.AGREEMENT_SENT, `Agreement sent for e-sign: ${agreementId}`);
+  if (changed.count) {
+    await notifyOpsTelegram(TelegramNotificationEvent.AGREEMENT_SENT, `Agreement sent for e-sign: ${agreementId}`).catch((error) => {
+      console.error(`[notifications] agreement-sent Telegram alert failed for ${agreementId}:`, error);
+    });
+  }
   if (remoteStatus === "completed") await markAgreementSigned(agreementId);
 }
 /**
@@ -152,8 +156,10 @@ export async function markAgreementSigned(agreementId: string, signedAt: Date = 
 
   await notifyOpsTelegram(
     TelegramNotificationEvent.AGREEMENT_SIGNED,
-    `Agreement signed — <b>${agreement.customer.name}</b> (${agreement.kind}), ${signedAt.toDateString()}.`,
-  );
+    `Agreement signed - <b>${escapeTelegramHtml(agreement.customer.name)}</b> (${agreement.kind}), ${signedAt.toDateString()}.`,
+  ).catch((error) => {
+    console.error(`[notifications] agreement-signed Telegram alert failed for ${agreementId}:`, error);
+  });
 
   if (!agreement.externalEnvelopeId) return;
   const pdf = await fetchAgreementPdf(agreement.externalEnvelopeId);
@@ -176,10 +182,11 @@ export async function markAgreementSigned(agreementId: string, signedAt: Date = 
   if (recipients.length === 0) return;
 
   const attachments = [{ filename: `agreement-${agreement.id}.pdf`, content: pdf }];
-  await sendEmail({
+  const emailed = await sendEmail({
     to: recipients,
     subject: `Signed agreement — ${agreement.customer.name}`,
     html: `<p>Attached is the fully signed copy of the ${agreement.kind} agreement between AN Logistics and ${agreement.customer.name}, signed on ${signedAt.toDateString()}.</p>`,
     attachments,
   });
+  if (!emailed) console.error(`[notifications] signed agreement email failed for ${agreementId}`);
 }

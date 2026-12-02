@@ -7,7 +7,8 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
 import { InvoiceStatus, OrderStatus, SettlementStatus, TelegramNotificationEvent } from "@prisma/client";
 import { syncInvoiceToAccounting, syncSettlementToAccounting } from "@/lib/accounting-sync";
-import { notifyOpsTelegram } from "@/lib/telegram";
+import { escapeTelegramHtml, notifyOpsTelegram } from "@/lib/telegram";
+import { parseBillingPeriod } from "@/lib/billing-period";
 
 export type ActionState = { ok: boolean; error?: string };
 
@@ -45,8 +46,9 @@ export async function generateInvoiceAction(_prev: ActionState, formData: FormDa
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   const { tenantId, periodStart, periodEnd } = parsed.data;
 
-  const from = new Date(periodStart);
-  const to = new Date(periodEnd);
+  const period = parseBillingPeriod(periodStart, periodEnd);
+  if (!period) return { ok: false, error: "Choose a valid start and end date" };
+  const { from, to } = period;
 
   const alreadyInvoicedOrderIds = (
     await prisma.invoiceLineItem.findMany({ where: { orderId: { not: null } }, select: { orderId: true } })
@@ -91,7 +93,7 @@ export async function generateInvoiceAction(_prev: ActionState, formData: FormDa
     },
   });
 
-  void notifyOpsTelegram(TelegramNotificationEvent.AGENT_ALERT, `<b>Platform invoice created</b>\n${invoice.invoiceNumber}\nTenant: ${tenantId}\nAmount: Rs. ${invoice.totalAmount.toFixed(2)}`);
+  await notifyOpsTelegram(TelegramNotificationEvent.AGENT_ALERT, `<b>Platform invoice created</b>\n${invoice.invoiceNumber}\nTenant: ${tenantId}\nAmount: Rs. ${invoice.totalAmount.toFixed(2)}`).catch((error) => console.error("[notifications] platform invoice alert failed:", error));
 
   revalidatePath("/billing/invoices");
   return { ok: true };
@@ -113,8 +115,9 @@ export async function generateCustomerInvoiceAction(_prev: ActionState, formData
   const parsed = generateCustomerInvoiceSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   if (parsed.data.billingMode !== "PER_SHIPMENT" && (!parsed.data.periodStart || !parsed.data.periodEnd)) return { ok: false, error: "Choose the billing period" };
-  const from = new Date(parsed.data.periodStart || new Date().toISOString());
-  const to = new Date(parsed.data.periodEnd || from);
+  const period = parseBillingPeriod(parsed.data.periodStart || new Date().toISOString(), parsed.data.periodEnd || parsed.data.periodStart || new Date().toISOString());
+  if (!period) return { ok: false, error: "Choose a valid start and end date" };
+  const { from, to } = period;
   const customer = await prisma.customer.findUnique({ where: { id: parsed.data.customerId }, select: { tenantId: true, name: true, paymentTermsDays: true, billingCycle: true } });
   if (!customer?.tenantId) return { ok: false, error: "Customer is not attached to a tenant" };
   const invoiced = (await prisma.invoiceLineItem.findMany({ where: { order: { customerId: parsed.data.customerId }, invoice: { customerId: parsed.data.customerId } }, select: { orderId: true } })).map((line) => line.orderId).filter(Boolean) as string[];
@@ -132,7 +135,7 @@ export async function generateCustomerInvoiceAction(_prev: ActionState, formData
   dueAt.setDate(dueAt.getDate() + (customer.paymentTermsDays || 0));
   const customerInvoiceNumber = periodInvoiceNumber("CINV", count);
   await prisma.invoice.create({ data: { invoiceNumber: periodInvoiceNumber("CINV", count), tenantId: customer.tenantId, customerId: parsed.data.customerId, periodStart: parsed.data.billingMode === "PER_SHIPMENT" ? orders[0].createdAt : from, periodEnd: parsed.data.billingMode === "PER_SHIPMENT" ? orders[0].createdAt : to, status: InvoiceStatus.SENT, subtotal, taxAmount, totalAmount: subtotal + taxAmount, issuedAt, dueAt, notes: `AN Logistics B2B invoice · ${parsed.data.billingMode.replace("_", " ").toLowerCase()} billing`, lineItems: { create: orders.map((order) => ({ orderId: order.id, description: `AN Logistics shipment ${order.trackingCode}`, quantity: 1, unitPrice: order.chargedAmount!, amount: order.chargedAmount! })) } } });
-  void notifyOpsTelegram(TelegramNotificationEvent.AGENT_ALERT, `<b>Customer invoice issued</b>\n${customerInvoiceNumber}\nCustomer: ${customer.name}\nAmount: Rs. ${(subtotal + taxAmount).toFixed(2)}\nStatus: SENT`);
+  await notifyOpsTelegram(TelegramNotificationEvent.AGENT_ALERT, `<b>Customer invoice issued</b>\n${customerInvoiceNumber}\nCustomer: ${escapeTelegramHtml(customer.name)}\nAmount: Rs. ${(subtotal + taxAmount).toFixed(2)}\nStatus: SENT`).catch((error) => console.error("[notifications] customer invoice alert failed:", error));
   revalidatePath("/billing/invoices");
   return { ok: true };
 }
@@ -155,7 +158,7 @@ export async function updateInvoiceStatusAction(formData: FormData) {
   });
   revalidatePath(`/billing/invoices/${invoiceId}`);
   revalidatePath("/billing/invoices");
-  void notifyOpsTelegram(TelegramNotificationEvent.AGENT_ALERT, `<b>Invoice status changed</b>\nInvoice: ${invoiceId}\nStatus: ${status}`);
+  await notifyOpsTelegram(TelegramNotificationEvent.AGENT_ALERT, `<b>Invoice status changed</b>\nInvoice: ${invoiceId}\nStatus: ${status}`).catch((error) => console.error("[notifications] invoice status alert failed:", error));
 
   if (status === InvoiceStatus.PAID) {
     // Fire-and-forget: this app's own PAID transition already committed
@@ -179,8 +182,9 @@ export async function generateSettlementAction(_prev: ActionState, formData: For
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   const { courierPartnerId, periodStart, periodEnd } = parsed.data;
 
-  const from = new Date(periodStart);
-  const to = new Date(periodEnd);
+  const period = parseBillingPeriod(periodStart, periodEnd);
+  if (!period) return { ok: false, error: "Choose a valid start and end date" };
+  const { from, to } = period;
 
   const alreadySettledOrderIds = (
     await prisma.settlementLineItem.findMany({ select: { orderId: true } })
@@ -234,7 +238,7 @@ export async function generateSettlementAction(_prev: ActionState, formData: For
   });
 
   revalidatePath("/billing/settlements");
-  void notifyOpsTelegram(TelegramNotificationEvent.AGENT_ALERT, `<b>Courier settlement prepared</b>\n${periodInvoiceNumber("SET", existingCount)}\nCourier: ${partner.name}\nNet amount: Rs. ${grossPayoutAmount.toFixed(2)}\nStatus: DRAFT`);
+  await notifyOpsTelegram(TelegramNotificationEvent.AGENT_ALERT, `<b>Courier settlement prepared</b>\n${periodInvoiceNumber("SET", existingCount)}\nCourier: ${escapeTelegramHtml(partner.name)}\nNet amount: Rs. ${grossPayoutAmount.toFixed(2)}\nStatus: DRAFT`).catch((error) => console.error("[notifications] settlement prepared alert failed:", error));
   return { ok: true };
 }
 
@@ -252,7 +256,7 @@ export async function updateSettlementStatusAction(formData: FormData) {
   });
   revalidatePath(`/billing/settlements/${settlementId}`);
   revalidatePath("/billing/settlements");
-  void notifyOpsTelegram(TelegramNotificationEvent.AGENT_ALERT, `<b>Settlement status changed</b>\nSettlement: ${settlementId}\nStatus: ${status}`);
+  await notifyOpsTelegram(TelegramNotificationEvent.AGENT_ALERT, `<b>Settlement status changed</b>\nSettlement: ${settlementId}\nStatus: ${status}`).catch((error) => console.error("[notifications] settlement status alert failed:", error));
 
   if (status === SettlementStatus.PAID) {
     void syncSettlementToAccounting(settlementId);

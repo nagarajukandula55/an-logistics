@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCourierProvider } from "@/lib/courier-providers/registry";
 import { mapDtdcStatus } from "@/lib/courier-providers/dtdc-status";
-import { notifyTenantOnStatusChange, notifyCustomerOnStatusChange } from "@/lib/webhooks";
+import { dispatchOrderStatusNotifications } from "@/lib/webhooks";
 import { OrderStatus, OrderFulfillmentType } from "@prisma/client";
 
 // Safety-net reconciliation: DTDC's Consignment Status Webhook
@@ -15,9 +15,8 @@ import { OrderStatus, OrderFulfillmentType } from "@prisma/client";
 // fails or was never wired up. Same status mapping as the webhook
 // (dtdc-status.ts) so the two paths can't disagree with each other.
 //
-// Scheduled via vercel.json's crons entry, which sends
-// `Authorization: Bearer $CRON_SECRET` automatically when CRON_SECRET is
-// set as a project env var — set that before relying on this running.
+// Scheduled by .github/workflows/operations-scheduled.yml; CRON_SECRET must
+// be configured in GitHub Actions and match the Vercel environment value.
 const TERMINAL_STATUSES: OrderStatus[] = [OrderStatus.DELIVERED, OrderStatus.CANCELLED, OrderStatus.FAILED];
 
 export async function GET(req: Request) {
@@ -68,8 +67,7 @@ export async function GET(req: Request) {
         },
         include: { statusEvents: { orderBy: { createdAt: "desc" }, take: 1 } },
       });
-      notifyTenantOnStatusChange(updatedOrder, updatedOrder.statusEvents[0]).catch(() => {});
-      notifyCustomerOnStatusChange(updatedOrder, updatedOrder.statusEvents[0]).catch(() => {});
+      await dispatchOrderStatusNotifications(updatedOrder, updatedOrder.statusEvents[0]);
       updated++;
     } catch (err) {
       errors.push({ orderId: order.id, message: err instanceof Error ? err.message : "Unknown error" });

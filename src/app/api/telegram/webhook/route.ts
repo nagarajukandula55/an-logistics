@@ -141,10 +141,12 @@ export async function POST(request: Request) {
         if (!managed) await sendRawTelegramMessage(chatId, `The document record for ${trackingCode} is unavailable.`);
         else {
           const downloaded = await downloadFileFromGoogleDrive(managed.driveFileId);
-          await sendTelegramDocumentBytes(chatId, downloaded.bytes, managed.originalName, managed.mimeType, `<b>${trackingCode}</b> shipping document`);
+          const sent = await sendTelegramDocumentBytes(chatId, downloaded.bytes, managed.originalName, managed.mimeType, `<b>${trackingCode}</b> shipping document`);
+          if (!sent) await sendRawTelegramMessage(chatId, "Telegram could not deliver that document. Please download it from your account portal.");
         }
       } else {
-        await sendTelegramDocument(chatId, order.providerLabelUrl, `<b>${trackingCode}</b> shipping document`);
+        const sent = await sendTelegramDocument(chatId, order.providerLabelUrl, `<b>${trackingCode}</b> shipping document`);
+        if (!sent) await sendRawTelegramMessage(chatId, "Telegram could not deliver that document. Please download it from your account portal.");
       }
     }
     return NextResponse.json({ ok: true });

@@ -23,10 +23,17 @@ const common = {
   'next/cache': { revalidatePath() {} },
   '@/lib/onboarding': { requireOnboardingAdmin: async () => ({}) },
   '@/lib/marketplace-tenant': { getMarketplaceTenantId: async () => 'market' },
+  '@/lib/indicative-pricing': { getIndicativeRates: async () => ({ source: 'test schedule', rates: [{ categoryLabel: 'E-commerce B2B', courierName: 'DTDC', serviceCode: 'EXPRESS', lane: 'LOCAL', minWeightKg: 0, maxWeightKg: 0.5, defaultSellRate: 50 }] }) },
+  '@/lib/email': { sendEmail: async () => true },
+  '@/lib/india-states': { INDIA_STATES_AND_UTS: ['Andhra Pradesh', 'Karnataka'] },
+  '@/lib/signup-options': { SERVICE_OPTIONS: ['Domestic express delivery', 'Domestic surface delivery'] },
+  '@/lib/google-drive': { isGoogleDriveConfigured: () => false },
+  '@/lib/managed-files': {},
+  '@prisma/client': { Prisma: { TransactionIsolationLevel: { Serializable: 'Serializable' }, PrismaClientKnownRequestError: class PrismaClientKnownRequestError extends Error {} }, AgreementKind: { B2B: 'B2B', B2C: 'B2C', AGENT: 'AGENT' }, AgreementStatus: { DRAFT: 'DRAFT', SENT: 'SENT', SIGNED: 'SIGNED' }, TelegramNotificationEvent: { AGREEMENT_SIGNED: 'AGREEMENT_SIGNED' } },
   bcryptjs: { hash: async () => 'hashed' },
   '@/lib/volumetric-weight': { calculateVolumetricWeight: ({ actualWeightKg, lengthCm, widthCm, heightCm }) => { const volumetricWeightKg = lengthCm && widthCm && heightCm ? (lengthCm * widthCm * heightCm) / 5000 : 0; return { volumetricWeightKg, chargeableWeightKg: Math.max(actualWeightKg, volumetricWeightKg), divisor: 5000, hasDimensions: Boolean(lengthCm && widthCm && heightCm) }; } },
 };
-const application = { name: 'Test Shipper', email: 'TEST@example.com', phone: '9876543210', accountType: 'business', address: '10 Example Street', pincode: '560001', monthlyVolume: 10, consent: 'on' };
+const application = { name: 'Test Shipper', email: 'TEST@example.com', phone: '9876543210', accountType: 'business', businessModel: 'ECOM_B2B', address: '10 Example Street Bengaluru Karnataka', pincode: '560001', baseCity: 'Bengaluru', basePincode: '560001', pickupCity: 'Bengaluru', billingName: 'Test Shipper', billingEmail: 'TEST@example.com', billingAddress: '10 Example Street Bengaluru Karnataka', billingState: 'Karnataka', billingCycle: 'MONTHLY', paymentTermsDays: '7', monthlyVolume: 10, servicePreference: 'Domestic express delivery', shipmentType: 'Documents', pickupFrequency: 'Daily', operationArea: 'SELECTED_STATES', operatingStates: 'Karnataka', consent: 'on' };
 
 test('invalid phone or missing consent does not persist a public application', async () => {
   let writes = 0;
@@ -36,12 +43,14 @@ test('invalid phone or missing consent does not persist a public application', a
   assert.equal(writes, 0);
 });
 test('valid signup saves normalized lead and notifies ops without creating a login', async () => {
-  let saved, notification;
-  const actions = load('src/lib/actions/onboarding.ts', { ...common, '@/lib/prisma': { prisma: { partnerApplication: { create: async ({ data }) => { saved = data; } } } }, '@/lib/telegram': { notifyOpsTelegram: async (...args) => { notification = args; } } });
+  let saved, notification, emailEvent;
+  const actions = load('src/lib/actions/onboarding.ts', { ...common, '@/lib/prisma': { prisma: { partnerApplication: { create: async ({ data }) => { saved = data; }, findUnique: async () => ({ id: 'lead' }), update: async () => ({}) }, courierPartner: { findFirst: async () => null }, quotation: { create: async () => ({ id: 'quote' }) }, quotationEmailEvent: { create: async ({ data }) => { emailEvent = data; } } } }, '@/lib/telegram': { notifyOpsTelegram: async (...args) => { notification = args; } } });
   assert.equal((await actions.applyPartnerAction({}, form(application))).ok, true);
   assert.equal(saved.email, 'test@example.com');
   assert.ok(saved.consentAt);
   assert.equal(notification[0], 'PARTNER_APPLICATION');
+  assert.equal(emailEvent.source, 'AUTOMATION');
+  assert.equal(emailEvent.quotationId, 'quote');
 });
 test('an unsigned application cannot receive a login', async () => {
   let created = false;
@@ -60,7 +69,7 @@ test('signed agreements cannot be edited or repriced', async () => {
 });
 test('repeat completion does not reactivate rates or send duplicate alerts', async () => {
   let alerts = 0;
-  const functions = load('src/lib/agreements.ts', { '@/lib/prisma': { prisma: { agreement: { findUnique: async () => ({ id: 'a', status: 'SIGNED', customer: {} }) }, $transaction: async fn => fn({ agreement: { updateMany: async () => ({ count: 0 }) } }) } }, '@/lib/email': {}, '@/lib/telegram': { notifyOpsTelegram: async () => alerts++ } });
+  const functions = load('src/lib/agreements.ts', { ...common, '@/lib/prisma': { prisma: { agreement: { findUnique: async () => ({ id: 'a', status: 'SIGNED', customer: {} }) }, $transaction: async fn => fn({ agreement: { updateMany: async () => ({ count: 0 }) } }) } }, '@/lib/email': {}, '@/lib/telegram': { notifyOpsTelegram: async () => alerts++ } });
   await functions.markAgreementSigned('a');
   assert.equal(alerts, 0);
 });

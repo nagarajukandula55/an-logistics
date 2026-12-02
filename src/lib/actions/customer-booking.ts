@@ -11,7 +11,7 @@ import { OrderAssignmentMethod, OrderFulfillmentType, OrderStatus } from "@prism
 import { z } from "zod";
 import { pincodeSchema } from "@/lib/validation";
 import { calculateVolumetricWeight } from "@/lib/volumetric-weight";
-import { notifyTenantOnStatusChange, notifyCustomerOnStatusChange, notifyOpsOnStatusChange } from "@/lib/webhooks";
+import { dispatchOrderStatusNotifications } from "@/lib/webhooks";
 // Logged-in counterpart to src/lib/actions/public-booking.ts's
 // createPublicBookingAction. Quoting reuses checkPublicServiceabilityAction
 // as-is (it's already anonymous/stateless — no reason to duplicate it), but
@@ -208,9 +208,7 @@ export async function createCustomerBookingAction(_prev: CreateCustomerBookingSt
     }
     const createdEvent = await prisma.orderStatusEvent.findFirst({ where: { orderId: order.id }, orderBy: { createdAt: "desc" } });
     if (createdEvent) {
-        notifyTenantOnStatusChange(order, createdEvent).catch(() => {});
-        notifyCustomerOnStatusChange(order, createdEvent).catch(() => {});
-        notifyOpsOnStatusChange(order, createdEvent).catch(() => {});
+        await dispatchOrderStatusNotifications(order, createdEvent);
     }
     if (provider.createShipment) {
         try {

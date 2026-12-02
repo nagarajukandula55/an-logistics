@@ -76,6 +76,10 @@ export async function applyPartnerAction(_: OnboardingState, fd: FormData): Prom
     let quotationSent = false;
     try {
         ratePreview = await getIndicativeRates({ businessModel: data.businessModel, baseCity: data.baseCity, basePincode: data.basePincode, pickupCity: data.pickupCity, pickupPincode: data.pincode, monthlyVolume: data.monthlyVolume });
+        if (ratePreview.rates.length === 0) {
+            console.error(`[onboarding] No indicative rates found for application ${applicationNumber}: ${data.businessModel}`);
+            return { ok: true, applicationNumber, message: "Application received. We could not find a rate schedule for the selected category yet, so no quotation was sent. Our team will review the category and contact you.", quotationSent: false, ratePreview, applicant: { name: data.name, email: data.email, businessModel: data.businessModel, baseCity: data.baseCity, basePincode: data.basePincode, pickupCity: data.pickupCity, pickupPincode: data.pincode, monthlyVolume: data.monthlyVolume } };
+        }
         const grouped = new Map<string, typeof ratePreview.rates>();
         for (const rate of ratePreview.rates) grouped.set(rate.categoryLabel, [...(grouped.get(rate.categoryLabel) ?? []), rate]);
         const rows = [...grouped.entries()].map(([category, rates]) => { const tableRows = rates.slice(0, 80).map((rate) => `<tr><td>${escape(rate.courierName)}</td><td>${escape(rate.serviceCode)}</td><td>${escape(rate.lane)}</td><td>${rate.minWeightKg}-${rate.maxWeightKg} kg</td><td>Rs. ${rate.defaultSellRate.toFixed(2)}</td></tr>`).join(""); return `<h3>${escape(category)}</h3><table border="1" cellpadding="6" cellspacing="0"><tr><th>Courier</th><th>Service</th><th>Lane</th><th>Weight</th><th>Indicative seller rate</th></tr>${tableRows}</table>`; }).join("");

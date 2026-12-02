@@ -16,6 +16,10 @@ import { TelegramNotificationEvent } from "@prisma/client";
 
 type TelegramSlot = "personal" | "group";
 
+export function escapeTelegramHtml(value: string): string {
+  return value.replace(/[&<>]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[character]!);
+}
+
 export function buildTelegramConnectLink(customerId: string, slot: TelegramSlot): string {
   const username = process.env.TELEGRAM_BOT_USERNAME;
   if (!username) throw new Error("TELEGRAM_BOT_USERNAME is not set");
@@ -91,11 +95,11 @@ export async function findCustomerIdByChatId(chatId: string): Promise<string | n
  * TELEGRAM_BOT_TOKEN isn't set, same graceful-degradation pattern as the
  * rest of this app's external integrations (accounting-sync.ts, wallet.ts).
  */
-export async function sendRawTelegramMessage(chatId: string, text: string): Promise<void> {
+export async function sendRawTelegramMessage(chatId: string, text: string): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) {
     console.error(`[telegram] TELEGRAM_BOT_TOKEN not set — skipped message to ${chatId}`);
-    return;
+    return false;
   }
 
   try {
@@ -104,42 +108,57 @@ export async function sendRawTelegramMessage(chatId: string, text: string): Prom
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML" }),
     });
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      console.error(`[telegram] sendMessage failed for chat ${chatId}: ${response.status} ${body}`);
+    const result = await response.json().catch(() => null) as { ok?: boolean; description?: string } | null;
+    if (!response.ok || !result?.ok) {
+      console.error(`[telegram] sendMessage failed for chat ${chatId}: ${response.status} ${result?.description ?? "unknown Telegram API error"}`);
+      return false;
     }
+    return true;
   } catch (error) {
     console.error(`[telegram] sendMessage request failed for chat ${chatId}:`, error);
+    return false;
   }
 }
 
-export async function sendTelegramDocument(chatId: string, documentUrl: string, caption?: string): Promise<void> {
+export async function sendTelegramDocument(chatId: string, documentUrl: string, caption?: string): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
-  if (!token) return;
+  if (!token) return false;
   try {
     const response = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: chatId, document: documentUrl, caption, parse_mode: "HTML" }),
     });
-    if (!response.ok) console.error(`[telegram] sendDocument failed for chat ${chatId}: ${response.status}`);
+    const result = await response.json().catch(() => null) as { ok?: boolean; description?: string } | null;
+    if (!response.ok || !result?.ok) {
+      console.error(`[telegram] sendDocument failed for chat ${chatId}: ${response.status} ${result?.description ?? "unknown Telegram API error"}`);
+      return false;
+    }
+    return true;
   } catch (error) {
     console.error(`[telegram] sendDocument request failed for chat ${chatId}:`, error);
+    return false;
   }
 }
 
-export async function sendTelegramDocumentBytes(chatId: string, bytes: ArrayBuffer, filename: string, mimeType: string, caption?: string): Promise<void> {
+export async function sendTelegramDocumentBytes(chatId: string, bytes: ArrayBuffer, filename: string, mimeType: string, caption?: string): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
-  if (!token) return;
+  if (!token) return false;
   try {
     const form = new FormData();
     form.append("chat_id", chatId);
     form.append("document", new Blob([bytes], { type: mimeType }), filename);
     if (caption) { form.append("caption", caption); form.append("parse_mode", "HTML"); }
     const response = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, { method: "POST", body: form });
-    if (!response.ok) console.error(`[telegram] sendDocument upload failed for chat ${chatId}: ${response.status}`);
+    const result = await response.json().catch(() => null) as { ok?: boolean; description?: string } | null;
+    if (!response.ok || !result?.ok) {
+      console.error(`[telegram] sendDocument upload failed for chat ${chatId}: ${response.status} ${result?.description ?? "unknown Telegram API error"}`);
+      return false;
+    }
+    return true;
   } catch (error) {
     console.error(`[telegram] sendDocument upload request failed for chat ${chatId}:`, error);
+    return false;
   }
 }
 
@@ -152,8 +171,10 @@ export async function sendTelegramDocumentBytes(chatId: string, bytes: ArrayBuff
 export async function notifyCustomerTelegram(customerId: string, text: string): Promise<void> {
   const link = await prisma.telegramLink.findUnique({ where: { customerId } });
   if (!link) return;
-  if (link.chatId) await sendRawTelegramMessage(link.chatId, text);
-  if (link.groupChatId) await sendRawTelegramMessage(link.groupChatId, text);
+  const chatIds = [...new Set([link.chatId, link.groupChatId].filter((id): id is string => Boolean(id)))];
+  if (!chatIds.length) return;
+  const results = await Promise.all(chatIds.map((chatId) => sendRawTelegramMessage(chatId, text)));
+  if (!results.some(Boolean)) throw new Error(`Telegram delivery failed for customer ${customerId}`);
 }
 
 /**
@@ -168,7 +189,9 @@ export async function notifyTenantTelegram(tenantId: string, text: string): Prom
     select: { telegramGroupChatId: true, telegramEnabled: true },
   });
   if (!tenant?.telegramEnabled || !tenant.telegramGroupChatId) return;
-  await sendRawTelegramMessage(tenant.telegramGroupChatId, text);
+  if (!(await sendRawTelegramMessage(tenant.telegramGroupChatId, text))) {
+    throw new Error(`Telegram delivery failed for tenant ${tenantId}`);
+  }
 }
 
 /**
@@ -187,5 +210,7 @@ export async function notifyOpsTelegram(event: TelegramNotificationEvent, text: 
   const eventChannel = channels.find((channel) => channel.event === event);
   const configuredOpsChat = process.env.TELEGRAM_OPS_GROUP_CHAT_ID?.trim();
   const chatIds = [...new Set([eventChannel?.groupChatId, configuredOpsChat].filter((id): id is string => Boolean(id)))];
-  await Promise.all(chatIds.map((chatId) => sendRawTelegramMessage(chatId, text)));
+  if (!chatIds.length) throw new Error(`No Telegram destination configured for ${event}`);
+  const results = await Promise.all(chatIds.map((chatId) => sendRawTelegramMessage(chatId, text)));
+  if (!results.some(Boolean)) throw new Error(`Telegram rejected notification for ${event}`);
 }

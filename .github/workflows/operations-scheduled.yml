@@ -1,0 +1,45 @@
+name: Logistics scheduled operations
+
+on:
+  schedule:
+    # Tracking webhooks are the primary path; this is the recovery poll.
+    - cron: "*/15 * * * *"
+    # Daily agreement-renewal reminders at 08:00 India time.
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: logistics-scheduled-${{ github.event.schedule || 'manual' }}
+  cancel-in-progress: false
+
+jobs:
+  tracking-reconciliation:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/15 * * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate cron secret
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: test -n "$CRON_SECRET" || (echo "Add CRON_SECRET to GitHub Actions secrets; it must match the Vercel environment value." && exit 1)
+      - name: Reconcile courier tracking
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl --fail-with-body --silent --show-error --max-time 240 -H "Authorization: Bearer $CRON_SECRET" https://logistics.angroup.in/api/cron/sync-tracking
+
+  agreement-renewal-reminders:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '30 2 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate cron secret
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: test -n "$CRON_SECRET" || (echo "Add CRON_SECRET to GitHub Actions secrets; it must match the Vercel environment value." && exit 1)
+      - name: Send renewal reminders
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: curl --fail-with-body --silent --show-error --max-time 240 -H "Authorization: Bearer $CRON_SECRET" https://logistics.angroup.in/api/cron/agreement-renewals
