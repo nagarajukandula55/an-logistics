@@ -28,7 +28,10 @@ jobs:
       - name: Reconcile courier tracking
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: curl --fail-with-body --silent --show-error --max-time 240 -H "Authorization: Bearer $CRON_SECRET" https://logistics.angroup.in/api/cron/sync-tracking
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 240 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            https://logistics.angroup.in/api/cron/sync-tracking
 
   agreement-renewal-reminders:
     if: github.event_name == 'workflow_dispatch' || github.event.schedule == '30 2 * * *'
@@ -42,4 +45,7 @@ jobs:
       - name: Send renewal reminders
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: curl --fail-with-body --silent --show-error --max-time 240 -H "Authorization: Bearer $CRON_SECRET" https://logistics.angroup.in/api/cron/agreement-renewals
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 240 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            https://logistics.angroup.in/api/cron/agreement-renewals
