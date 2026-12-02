@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireOnboardingAdmin } from "@/lib/onboarding";
-import { renderQuotationHtml } from "@/lib/quotation-html";
+import { renderQuotationHtml, type ProposalTatSnapshot } from "@/lib/quotation-html";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   await requireOnboardingAdmin();
@@ -16,6 +16,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     validUntil: q.validUntil,
     terms: q.termsSnapshot,
     rates: q.rateSnapshot as Array<{ zone: string; minWeightKg: number; maxWeightKg: number; price: number }>,
+    tat: q.tatSnapshot as ProposalTatSnapshot | null,
     templateHtml: q.documentTemplate?.html,
   });
   return new NextResponse(html, { headers: { "Content-Type": "text/html; charset=utf-8" } });

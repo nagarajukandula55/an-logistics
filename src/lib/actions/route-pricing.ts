@@ -1,0 +1,98 @@
+"use server";
+
+import { z } from "zod";
+import { requireTenantSession } from "@/lib/tenant";
+import { prisma } from "@/lib/prisma";
+import { pincodeSchema } from "@/lib/validation";
+import { calculateVolumetricWeight } from "@/lib/volumetric-weight";
+import { findServiceableBranches } from "@/lib/courier-queries";
+import { priorityCost } from "@/lib/walkin-source-rate";
+
+const inputSchema = z.object({
+  pickupPincode: pincodeSchema,
+  deliveryPincode: pincodeSchema,
+  shipmentType: z.enum(["DOC", "NON_DOC"]),
+  lane: z.enum(["AUTO_SAFE", "LOCAL", "REGION", "ZONE", "METRO", "ROI_A", "ROI_B", "SPECIAL_DESTINATION"]),
+  weightKg: z.coerce.number().positive().max(1000),
+  lengthCm: z.coerce.number().positive().max(500).optional(),
+  widthCm: z.coerce.number().positive().max(500).optional(),
+  heightCm: z.coerce.number().positive().max(500).optional(),
+  discountPercent: z.coerce.number().min(0).max(100),
+  additionalCharge: z.coerce.number().nonnegative().max(100000).default(0),
+  taxPercent: z.coerce.number().min(0).max(100).default(18),
+}).superRefine((data, context) => {
+  if (data.shipmentType === "NON_DOC") {
+    for (const field of ["lengthCm", "widthCm", "heightCm"] as const) {
+      if (data[field] == null) context.addIssue({ code: "custom", path: [field], message: "Enter all three dimensions for non-document material" });
+    }
+  }
+});
+
+export type RoutePrice = {
+  courierName: string;
+  source: string;
+  lane: string;
+  standardPrice: number;
+  discountedPrice: number | null;
+  additionalCharge: number;
+  taxAmount: number | null;
+  customerTotal: number | null;
+  courierCost: number | null;
+  maximumSafeDiscountPercent: number | null;
+  reason: string | null;
+};
+
+export async function calculateRoutePricingAction(formData: FormData): Promise<{ lane: string; chargeableWeightKg: number; prices: RoutePrice[] }> {
+  const { session, isStaff } = await requireTenantSession();
+  const isAdmin = isStaff && session.user.role === "ADMIN";
+  if (!isStaff || !["ADMIN", "STAFF", "COLLABORATOR"].includes(session.user.role)) throw new Error("Internal access required");
+  const values = Object.fromEntries(formData);
+  for (const field of ["lengthCm", "widthCm", "heightCm"]) if (values[field] === "") delete values[field];
+  const input = inputSchema.parse(values);
+  if (!isAdmin && input.discountPercent > 0) throw new Error("Only an administrator can approve a walk-in discount");
+
+  // Documents use their actual weight. Material needs dimensions and the
+  // existing domestic volumetric rule before the source band's weight steps.
+  const chargeableWeightKg = input.shipmentType === "DOC" ? input.weightKg : calculateVolumetricWeight({
+    actualWeightKg: input.weightKg, lengthCm: input.lengthCm, widthCm: input.widthCm, heightCm: input.heightCm,
+  }).chargeableWeightKg;
+
+  const assigned = !isAdmin ? new Set((await prisma.userCourierAssignment.findMany({ where: { userId: session.user.id }, select: { courierPartnerId: true } })).map(a => a.courierPartnerId)) : null;
+  const branches = await findServiceableBranches(input.deliveryPincode);
+  const allowed = new Set(branches.filter(branch => !assigned || assigned.has(branch.courierPartnerId)).map(branch => branch.courierPartnerId));
+  const matrix = await prisma.courierCostRateMatrix.findFirst({
+    where: { courierPartnerId: { in: [...allowed] }, matrixType: "MLB_REVERSE", customerSegment: input.shipmentType === "DOC" ? "DOX" : "NON_DOX", serviceCode: "PRIORITY", isActive: true, effectiveFrom: { lte: new Date() }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: new Date() } }] },
+    orderBy: { effectiveFrom: "desc" },
+    include: { courierPartner: { select: { name: true } }, rows: { where: { isActive: true } } },
+  });
+  if (!matrix) return { lane: input.lane, chargeableWeightKg, prices: [] };
+
+  const lanes = input.lane === "AUTO_SAFE" ? [...new Set(matrix.rows.map(row => row.lane))] : [input.lane];
+  const candidates = lanes.map(lane => ({ lane, cost: priorityCost(matrix.rows, input.shipmentType, lane, chargeableWeightKg) }))
+    .filter((item): item is { lane: string; cost: number } => item.cost != null);
+  if (!candidates.length) return { lane: input.lane, chargeableWeightKg, prices: [] };
+  // Without a source-provided pincode-to-lane mapping, quote the highest
+  // applicable source lane by default. A chosen lane remains visible in the
+  // result and must be confirmed before a final sale.
+  const selected = candidates.sort((a, b) => b.cost - a.cost)[0];
+  const fuelPercent = matrix.includesFuelSurcharge ? 0 : matrix.fuelSurchargePercent ?? 0;
+  const courierCost = Math.round(selected.cost * (1 + fuelPercent / 100) * 100) / 100;
+  const standardPrice = Math.ceil(courierCost * 2 * 100) / 100; // agreed 2× adjusted source cost, including FSC when separate
+  const floor = courierCost;
+  const maximumSafeDiscountPercent = Math.max(0, Math.floor((1 - floor / standardPrice) * 10000) / 100);
+  const requested = Math.round(standardPrice * (1 - input.discountPercent / 100) * 100) / 100;
+  const reason = requested < floor ? "Requested discount is below the source cost and fuel charge." : null;
+  const discountedPrice = reason ? null : requested;
+  const subtotal = discountedPrice == null ? null : Math.round((discountedPrice + input.additionalCharge) * 100) / 100;
+  const taxAmount = subtotal == null ? null : Math.round(subtotal * input.taxPercent) / 100;
+  return { lane: input.lane, chargeableWeightKg, prices: [{
+    courierName: matrix.courierPartner.name,
+    source: `${matrix.name} · ${matrix.sourceFile || "imported workbook"}`,
+    lane: selected.lane,
+    standardPrice, discountedPrice, additionalCharge: input.additionalCharge, taxAmount,
+    customerTotal: subtotal == null || taxAmount == null ? null : Math.round((subtotal + taxAmount) * 100) / 100,
+    courierCost: isAdmin ? courierCost : null,
+    maximumSafeDiscountPercent: isAdmin ? maximumSafeDiscountPercent : null,
+    reason,
+  }] };
+}

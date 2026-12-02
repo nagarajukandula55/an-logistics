@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import { createSellRateCardAction, finalizeSellRateCardAction, updateSellRateCardAction } from "@/lib/actions/pricing";
 import { Field, Input } from "@/components/ui/Field";
 import { Button } from "@/components/ui/Button";
@@ -106,6 +106,7 @@ function FinalizeButton({ id }: { id: string }) { const [pending, startTransitio
 // bookings); set it to scope this panel to one commercial CLIENT tenant's
 // own negotiated rates instead.
 export function SellRateCardsPanel({ audience = "DEFAULT", courierPartnerId, tenantId, customerId, cards, couriers = [], showCourierSelector = false, canEdit = false }: { audience?: "DEFAULT" | "STAFF" | "COLLABORATOR" | "CLIENT"; courierPartnerId?: string | null; tenantId?: string | null; customerId?: string | null; cards: SellRateCard[]; couriers?: { id: string; name: string }[]; showCourierSelector?: boolean; canEdit?: boolean }) {
+  const id = useId();
   const [showForm, setShowForm] = useState(cards.length === 0);
   const [name, setName] = useState("");
   const [effectiveFrom, setEffectiveFrom] = useState("");
@@ -180,8 +181,8 @@ export function SellRateCardsPanel({ audience = "DEFAULT", courierPartnerId, ten
   return (
     <div className="flex flex-col gap-4">
       {showCourierSelector && (
-        <Field label="Courier" htmlFor="src-courier">
-          <select id="src-courier" value={selectedCourierId} onChange={(e) => setSelectedCourierId(e.target.value)} className="h-10 w-full rounded-control border border-border bg-surface px-3 text-sm text-ink">
+        <Field label="Courier" htmlFor={`${id}-courier`}>
+          <select id={`${id}-courier`} value={selectedCourierId} onChange={(e) => setSelectedCourierId(e.target.value)} className="h-10 w-full rounded-control border border-border bg-surface px-3 text-sm text-ink">
             <option value="">Global / all couriers fallback</option>
             {couriers.map((courier) => <option key={courier.id} value={courier.id}>{courier.name}</option>)}
           </select>
@@ -213,15 +214,15 @@ export function SellRateCardsPanel({ audience = "DEFAULT", courierPartnerId, ten
       {showForm ? (
         <div className="flex flex-col gap-3 rounded-control border border-border p-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <Field label="Rate card name" htmlFor="src-name" required>
-              <Input id="src-name" value={name} onChange={(e) => setName(e.target.value)} required />
+            <Field label="Rate card name" htmlFor={`${id}-name`} required>
+              <Input id={`${id}-name`} value={name} onChange={(e) => setName(e.target.value)} required />
             </Field>
-            <Field label="Effective from" htmlFor="src-effectiveFrom" required>
-              <Input id="src-effectiveFrom" type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} required />
+            <Field label="Effective from" htmlFor={`${id}-effectiveFrom`} required>
+              <Input id={`${id}-effectiveFrom`} type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} required />
             </Field>
-            <Field label="Min margin %" htmlFor="src-minMargin" hint="Optional floor check">
+            <Field label="Min margin %" htmlFor={`${id}-minMargin`} hint="Optional floor check">
               <Input
-                id="src-minMargin"
+                id={`${id}-minMargin`}
                 type="number"
                 step="0.1"
                 min="0"
@@ -236,17 +237,17 @@ export function SellRateCardsPanel({ audience = "DEFAULT", courierPartnerId, ten
             <p className="text-sm font-medium text-ink-2">Slabs</p>
             {slabs.map((slab, i) => (
               <div key={i} className="grid grid-cols-[1fr_1fr_1fr_1fr_auto] gap-2 items-end">
-                <Field label="Zone" htmlFor={`src-slab-zone-${i}`}>
+                <Field label="Zone" htmlFor={`${id}-slab-zone-${i}`}>
                   <Input
-                    id={`src-slab-zone-${i}`}
+                    id={`${id}-slab-zone-${i}`}
                     value={slab.zone}
                     onChange={(e) => updateSlab(i, { zone: e.target.value })}
                     placeholder="LOCAL"
                   />
                 </Field>
-                <Field label="Min kg" htmlFor={`src-slab-min-${i}`}>
+                <Field label="Min kg" htmlFor={`${id}-slab-min-${i}`}>
                   <Input
-                    id={`src-slab-min-${i}`}
+                    id={`${id}-slab-min-${i}`}
                     type="number"
                     step="0.01"
                     min="0"
@@ -254,9 +255,9 @@ export function SellRateCardsPanel({ audience = "DEFAULT", courierPartnerId, ten
                     onChange={(e) => updateSlab(i, { minWeightKg: e.target.value })}
                   />
                 </Field>
-                <Field label="Max kg" htmlFor={`src-slab-max-${i}`}>
+                <Field label="Max kg" htmlFor={`${id}-slab-max-${i}`}>
                   <Input
-                    id={`src-slab-max-${i}`}
+                    id={`${id}-slab-max-${i}`}
                     type="number"
                     step="0.01"
                     min="0"
@@ -264,9 +265,9 @@ export function SellRateCardsPanel({ audience = "DEFAULT", courierPartnerId, ten
                     onChange={(e) => updateSlab(i, { maxWeightKg: e.target.value })}
                   />
                 </Field>
-                <Field label="Price" htmlFor={`src-slab-price-${i}`}>
+                <Field label="Price" htmlFor={`${id}-slab-price-${i}`}>
                   <Input
-                    id={`src-slab-price-${i}`}
+                    id={`${id}-slab-price-${i}`}
                     type="number"
                     step="0.01"
                     min="0"

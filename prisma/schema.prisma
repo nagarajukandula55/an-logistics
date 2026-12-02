@@ -1239,12 +1239,27 @@ model Quotation {
   validUntil         DateTime?
   termsSnapshot      String
   rateSnapshot       Json
+  tatSnapshot        Json?
+  emailEvents        QuotationEmailEvent[]
   sentAt             DateTime?
   acceptedAt         DateTime?
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
   @@index([status, createdAt])
+}
+
+model QuotationEmailEvent {
+  id            String    @id @default(cuid())
+  quotationId   String
+  quotation     Quotation @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  triggerType   String
+  source        String    // ADMIN or AUTOMATION
+  recipient     String
+  subject       String
+  sentAt        DateTime  @default(now())
+
+  @@index([quotationId, sentAt])
 }
 
 model CustomerCourier {

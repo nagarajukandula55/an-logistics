@@ -84,7 +84,10 @@ export async function applyPartnerAction(_: OnboardingState, fd: FormData): Prom
         if (application && ratePreview) {
             const courier = await prisma.courierPartner.findFirst({ where: { status: "ACTIVE" }, orderBy: { name: "asc" } });
             const quotation = await prisma.quotation.create({ data: { quoteNumber: `ANQ-${new Date().getFullYear()}-${Date.now().toString().slice(-8)}`, applicationId: application.id, courierPartnerId: courier?.id ?? null, status: quotationSent ? "SENT" : "DRAFT", title: `Applied indicative rates - ${ratePreview.source}`, termsSnapshot: "Indicative rates only. Final rates, serviceability, taxes, surcharges, and commercial terms require discussion and confirmation before agreement.", rateSnapshot: ratePreview.rates.map((rate) => ({ zone: rate.lane, minWeightKg: rate.minWeightKg, maxWeightKg: rate.maxWeightKg, price: rate.defaultSellRate, courierName: rate.courierName, serviceCode: rate.serviceCode })), sentAt: quotationSent ? new Date() : null } });
-            void quotation;
+            if (quotationSent) {
+                try { await prisma.quotationEmailEvent.create({ data: { quotationId: quotation.id, triggerType: "PROPOSAL", source: "AUTOMATION", recipient: data.email, subject: `AN Logistics application ${applicationNumber} - indicative quotation`, sentAt: quotation.sentAt ?? new Date() } }); }
+                catch (error) { console.error("[onboarding] Indicative email sent, but the event log could not be saved:", error); }
+            }
             if (quotationSent) await prisma.partnerApplication.update({ where: { id: application.id }, data: { status: "QUOTATION" } });
         }
     } catch {
