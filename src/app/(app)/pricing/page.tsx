@@ -67,7 +67,7 @@ export default async function PricingPage() {
 
       <div className="rounded-card border border-accent/20 bg-accent-soft px-5 py-4 text-sm text-ink-2"><strong className="text-ink">Rate priority:</strong> A signed customer agreement sets the booking price. Otherwise, a customer or tenant card takes priority over the general sell card. Courier cost schedules are internal references and do not set the booking price.</div>
 
-      {session.user.role === "ADMIN" && <Card>
+      {session.user.role === "ADMIN" && <details className="rounded-card border border-border bg-surface"><summary className="cursor-pointer px-5 py-4 font-semibold text-ink">Advanced: manage the general fallback rate card</summary><Card>
         <CardHeader>
           <h2 className="h-section">General sell rate</h2>
           <p className="text-xs text-ink-3">Fallback for bookings without a more specific customer or courier card.</p>
@@ -75,7 +75,7 @@ export default async function PricingPage() {
         <CardBody>
           <SellRateCardsPanel audience="DEFAULT" cards={defaultCards} canEdit={session.user.role === "ADMIN"} />
         </CardBody>
-      </Card>}
+      </Card></details>}
 
       <Card id="courier-sell-rates">
         <CardHeader>
@@ -102,10 +102,10 @@ export default async function PricingPage() {
         </CardBody>
       </Card>
 
-      {session.user.role === "ADMIN" && <div className="grid gap-6 lg:grid-cols-2">
+      {session.user.role === "ADMIN" && <details className="rounded-card border border-border bg-surface"><summary className="cursor-pointer px-5 py-4 font-semibold text-ink">Advanced: staff and collaborator price lists</summary><div className="grid gap-6 p-4 lg:grid-cols-2">
         <Card><CardHeader><h2 className="h-section">Staff price list</h2><p className="text-xs text-ink-3">Applied when a staff login books without a client-specific rate.</p></CardHeader><CardBody><SellRateCardsPanel audience="STAFF" cards={staffCards} canEdit /></CardBody></Card>
         <Card><CardHeader><h2 className="h-section">Collaborator price list</h2><p className="text-xs text-ink-3">Applied when a collaborator login books without a client-specific rate.</p></CardHeader><CardBody><SellRateCardsPanel audience="COLLABORATOR" cards={collaboratorCards} canEdit /></CardBody></Card>
-      </div>}
+      </div></details>}
 
       {session.user.role === "ADMIN" && <h2 id="customer-rates" className="h-section">3. Customer and tenant agreements</h2>}
       {session.user.role === "ADMIN" && clientTenants.map((tenant) => (

@@ -9,7 +9,7 @@ function load(mocks) {
   const moduleRef = { exports: {} };
   const source = fs.readFileSync(path.join(__dirname, '..', 'src/lib/actions/proposal-emails.ts'), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  vm.runInNewContext(code, { module: moduleRef, exports: moduleRef.exports, require: name => mocks[name], Date, console });
+  vm.runInNewContext(code, { module: moduleRef, exports: moduleRef.exports, require: name => name in mocks ? mocks[name] : require(name), Date, console, process });
   return moduleRef.exports;
 }
 
@@ -27,10 +27,12 @@ test('admin proposal email records recipient, type, source and sent time only af
   const actions = load({
     '@/lib/prisma': { prisma }, '@/lib/onboarding': { requireOnboardingAdmin: async () => {} },
     '@/lib/email': { sendEmail: async ({ to, html }) => { assert.equal(to, 'client@example.com'); assert.match(html, /discussion/i); return true; } },
-    '@/lib/quotation-html': { renderQuotationHtml: () => '<html><body>Indicative rates</body></html>' },
+    '@/lib/proposal-email-template': { proposalEmailSubject: () => 'Indicative proposal ANP-1 | AN Logistics', renderProposalEmailHtml: () => '<html><body>Discussion rates</body></html>' },
+    zod: require('zod'),
     'next/cache': { revalidatePath() {} },
   });
-  await actions.sendProposalEmailAction('q1', 'PROPOSAL');
+  const preview = await actions.previewProposalEmailAction('q1', 'PROPOSAL', 'client@example.com');
+  await actions.sendProposalEmailAction('q1', 'PROPOSAL', 'client@example.com', true, preview.previewDigest);
   assert.equal(events.length, 1);
   assert.equal(events[0].source, 'ADMIN');
   assert.equal(events[0].triggerType, 'PROPOSAL');
@@ -44,8 +46,28 @@ test('failed delivery leaves the proposal unsent and writes no email event', asy
   const actions = load({
     '@/lib/prisma': { prisma: { quotation: { findUnique: async () => ({ id: 'q2', status: 'DRAFT', quoteNumber: 'ANP-2', title: 'Proposal', termsSnapshot: '', rateSnapshot: [], tatSnapshot: null, application: { email: 'client@example.com', name: 'Client' }, emailEvents: [] }) }, quotationEmailEvent: { create: () => writes++ } } },
     '@/lib/onboarding': { requireOnboardingAdmin: async () => {} }, '@/lib/email': { sendEmail: async () => false },
-    '@/lib/quotation-html': { renderQuotationHtml: () => '<body>Draft</body>' }, 'next/cache': { revalidatePath() {} },
+    '@/lib/proposal-email-template': { proposalEmailSubject: () => 'Proposal', renderProposalEmailHtml: () => '<body>Draft</body>' }, zod: require('zod'), 'next/cache': { revalidatePath() {} },
   });
-  await assert.rejects(actions.sendProposalEmailAction('q2', 'PROPOSAL'), /could not be sent/i);
+  const preview = await actions.previewProposalEmailAction('q2', 'PROPOSAL', 'client@example.com');
+  await assert.rejects(actions.sendProposalEmailAction('q2', 'PROPOSAL', 'client@example.com', true, preview.previewDigest), /could not be sent/i);
   assert.equal(writes, 0);
+});
+
+test('manual recipient must be valid and explicitly confirmed; preview never sends', async () => {
+  let sends = 0;
+  const quote = { id: 'q3', status: 'DRAFT', quoteNumber: 'ANP-3', title: 'Proposal', termsSnapshot: 'Discussion only', rateSnapshot: [], tatSnapshot: null, application: { email: 'old@example.com', name: 'Client' }, emailEvents: [] };
+  const actions = load({
+    '@/lib/prisma': { prisma: { quotation: { findUnique: async () => quote } } },
+    '@/lib/onboarding': { requireOnboardingAdmin: async () => {} },
+    '@/lib/email': { sendEmail: async () => { sends++; return true; } },
+    '@/lib/proposal-email-template': { proposalEmailSubject: () => 'Proposal ANP-3', renderProposalEmailHtml: () => '<body>Discussion only</body>' },
+    zod: require('zod'), 'next/cache': { revalidatePath() {} },
+  });
+  await assert.rejects(actions.previewProposalEmailAction('q3', 'PROPOSAL', 'invalid address'), /valid recipient/i);
+  const preview = await actions.previewProposalEmailAction('q3', 'PROPOSAL', 'correct@example.com');
+  assert.equal(preview.recipient, 'correct@example.com');
+  assert.equal(sends, 0);
+  await assert.rejects(actions.sendProposalEmailAction('q3', 'PROPOSAL', 'correct@example.com', false, preview.previewDigest), /confirm the recipient/i);
+  await assert.rejects(actions.sendProposalEmailAction('q3', 'PROPOSAL', 'changed@example.com', true, preview.previewDigest), /changed since your preview/i);
+  assert.equal(sends, 0);
 });

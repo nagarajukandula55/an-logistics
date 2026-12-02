@@ -16,6 +16,7 @@ function loadRenewalRoute(prisma, overrides = {}) {
     'next/server': { NextResponse: { json: (body, init) => ({ body, status: init?.status ?? 200 }) } },
     '@/lib/prisma': { prisma },
     '@/lib/email': { sendEmail: async () => true },
+    '@/lib/branded-email': { renderBrandedEmail: () => '<html><body>Renewal notice</body></html>' },
     '@/lib/telegram': { escapeTelegramHtml: value => value.replace(/[&<>]/g, ''), notifyOpsTelegram: async () => {} },
     '@prisma/client': { AgreementStatus: { SIGNED: 'SIGNED' }, TelegramNotificationEvent: { AGREEMENT_RENEWAL_DUE: 'AGREEMENT_RENEWAL_DUE' } },
     ...overrides,

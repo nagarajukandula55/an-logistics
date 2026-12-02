@@ -10,6 +10,7 @@ import bcrypt from "bcryptjs";
 import { randomBytes } from "crypto";
 import { getIndicativeRates } from "@/lib/indicative-pricing";
 import { sendEmail } from "@/lib/email";
+import { renderBrandedEmail } from "@/lib/branded-email";
 import type { IndicativeRate } from "@/lib/indicative-pricing";
 import { INDIA_STATES_AND_UTS } from "@/lib/india-states";
 import { SERVICE_OPTIONS } from "@/lib/signup-options";
@@ -83,7 +84,7 @@ export async function applyPartnerAction(_: OnboardingState, fd: FormData): Prom
         const grouped = new Map<string, typeof ratePreview.rates>();
         for (const rate of ratePreview.rates) grouped.set(rate.categoryLabel, [...(grouped.get(rate.categoryLabel) ?? []), rate]);
         const rows = [...grouped.entries()].map(([category, rates]) => { const tableRows = rates.slice(0, 80).map((rate) => `<tr><td>${escape(rate.courierName)}</td><td>${escape(rate.serviceCode)}</td><td>${escape(rate.lane)}</td><td>${rate.minWeightKg}-${rate.maxWeightKg} kg</td><td>Rs. ${rate.defaultSellRate.toFixed(2)}</td></tr>`).join(""); return `<h3>${escape(category)}</h3><table border="1" cellpadding="6" cellspacing="0"><tr><th>Courier</th><th>Service</th><th>Lane</th><th>Weight</th><th>Indicative seller rate</th></tr>${tableRows}</table>`; }).join("");
-        quotationSent = await sendEmail({ to: data.email, subject: `AN Logistics application ${applicationNumber} – indicative quotation`, html: `<h2>Application ${escape(applicationNumber)}</h2><h3>Applied indicative quotation for ${escape(data.company || data.name)}</h3><p>Selected categories: <strong>${escape(ratePreview.source)}</strong></p><p>These are discussion rates only and are not final. Please discuss and confirm the applicable services, rates, coverage, taxes, and additional charges with AN Logistics before the agreement is prepared.</p>${rows || "<p>Our team will prepare the detailed schedule and contact you.</p>"}` });
+        quotationSent = await sendEmail({ to: data.email, subject: `AN Logistics application ${applicationNumber} - indicative quotation`, html: renderBrandedEmail({ label: "Signup indicative rates", recipientName: data.company || data.name, heading: "Your shipping application and indicative rates", paragraphs: [`Thank you for applying to AN Logistics. Your application reference is ${applicationNumber}.`, `The selected category is ${ratePreview.source}. Please review the indicative schedule below.`], detailHtml: rows, notice: "These are discussion rates only and are not final. Services, coverage, taxes, surcharges and final rates will be confirmed after discussion and recorded in the agreed schedule." }) });
         const application = await prisma.partnerApplication.findUnique({ where: { email: data.email } });
         if (application && ratePreview) {
             const courier = await prisma.courierPartner.findFirst({ where: { status: "ACTIVE" }, orderBy: { name: "asc" } });

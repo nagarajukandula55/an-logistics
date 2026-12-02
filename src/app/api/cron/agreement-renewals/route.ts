@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
+import { renderBrandedEmail } from "@/lib/branded-email";
 import { escapeTelegramHtml, notifyOpsTelegram } from "@/lib/telegram";
 import { AgreementStatus, TelegramNotificationEvent } from "@prisma/client";
 
@@ -37,7 +38,7 @@ export async function GET(req: Request) {
     const emailSent = !internalEmail || await sendEmail({
         to: internalEmail,
         subject: `Agreement renewal due — ${agreement.customer.name}`,
-        html: `<p>The ${agreement.kind} agreement with <b>${agreement.customer.name}</b> is due for renewal on ${agreement.renewalDate!.toDateString()}. Reach out to arrange a new agreement/e-sign.</p>`,
+        html: renderBrandedEmail({ label: "Agreement renewal reminder", recipientName: "Operations team", heading: "Agreement renewal due", paragraphs: [`The ${agreement.kind} agreement with ${agreement.customer.name} is due for renewal on ${agreement.renewalDate!.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}.`, "Please contact the customer to review commercial terms and arrange the updated agreement for signature."] }),
       });
     let telegramSent = false;
     try {

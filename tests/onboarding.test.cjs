@@ -25,6 +25,7 @@ const common = {
   '@/lib/marketplace-tenant': { getMarketplaceTenantId: async () => 'market' },
   '@/lib/indicative-pricing': { getIndicativeRates: async () => ({ source: 'test schedule', rates: [{ categoryLabel: 'E-commerce B2B', courierName: 'DTDC', serviceCode: 'EXPRESS', lane: 'LOCAL', minWeightKg: 0, maxWeightKg: 0.5, defaultSellRate: 50 }] }) },
   '@/lib/email': { sendEmail: async () => true },
+  '@/lib/branded-email': { renderBrandedEmail: () => '<html><body>Indicative rates for discussion</body></html>' },
   '@/lib/india-states': { INDIA_STATES_AND_UTS: ['Andhra Pradesh', 'Karnataka'] },
   '@/lib/signup-options': { SERVICE_OPTIONS: ['Domestic express delivery', 'Domestic surface delivery'] },
   '@/lib/google-drive': { isGoogleDriveConfigured: () => false },

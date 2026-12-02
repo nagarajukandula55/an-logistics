@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { AgreementStatus, TelegramNotificationEvent } from "@prisma/client";
 import { sendEmail } from "@/lib/email";
+import { renderBrandedEmail } from "@/lib/branded-email";
 import { escapeTelegramHtml, notifyOpsTelegram } from "@/lib/telegram";
 import { isGoogleDriveConfigured } from "@/lib/google-drive";
 import { importBytesAsManagedFile } from "@/lib/managed-files";
@@ -185,7 +186,7 @@ export async function markAgreementSigned(agreementId: string, signedAt: Date = 
   const emailed = await sendEmail({
     to: recipients,
     subject: `Signed agreement — ${agreement.customer.name}`,
-    html: `<p>Attached is the fully signed copy of the ${agreement.kind} agreement between AN Logistics and ${agreement.customer.name}, signed on ${signedAt.toDateString()}.</p>`,
+    html: renderBrandedEmail({ label: "Signed agreement", recipientName: agreement.customer.name, heading: "Your signed shipping agreement", paragraphs: [`Attached is the fully signed copy of the ${agreement.kind} agreement between AN Logistics and ${agreement.customer.name}.`, `The agreement was signed on ${signedAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}. Please keep the attached PDF for your records.`] }),
     attachments,
   });
   if (!emailed) console.error(`[notifications] signed agreement email failed for ${agreementId}`);

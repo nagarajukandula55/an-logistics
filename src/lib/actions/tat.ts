@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireTenantSession } from "@/lib/tenant";
 import { readXlsxRows } from "@/lib/xlsx-xml";
+import { getPincodeCoverage } from "@/lib/pincode-coverage";
 
 const uploadSchema = z.object({ name: z.string().trim().min(2), effectiveFrom: z.string().min(1) });
 
@@ -24,7 +25,7 @@ export async function uploadTatWorkbookAction(formData: FormData) {
   const destinationIndex = headerIndex(headers, ["destination pincode", "destination pin", "dest pincode", "pincode", "pin code"]);
   const originIndex = headerIndex(headers, ["origin pincode", "origin pin", "pickup pincode", "pickup pin"]);
   const tatIndex = headerIndex(headers, ["tat days", "tat", "transit days", "delivery days"]);
-  if (destinationIndex < 0 || tatIndex < 0) throw new Error("The workbook must have Destination Pincode and TAT Days columns");
+  if (destinationIndex < 0 || tatIndex < 0) throw new Error("This workbook has no full route TAT. The pincode coverage file contains only End Mile TAT, which cannot be quoted as total delivery time. Upload a route TAT workbook with Destination Pincode and TAT Days columns.");
   const data = rows.map((row) => ({
     destinationPincode: String(row[destinationIndex] ?? "").trim(),
     originPincode: originIndex >= 0 ? String(row[originIndex] ?? "").trim() || null : null,
@@ -49,7 +50,11 @@ export async function lookupTatAction(formData: FormData) {
   const originPincode = String(formData.get("originPincode") ?? "").trim();
   const serviceCode = String(formData.get("serviceCode") ?? "").trim();
   if (!/^[1-9]\d{5}$/.test(destinationPincode)) throw new Error("Enter a valid destination pincode");
-  const matrix = await prisma.tatMatrix.findFirst({ where: { isActive: true, effectiveFrom: { lte: new Date() } }, orderBy: { effectiveFrom: "desc" }, include: { rows: { where: { destinationPincode, ...(serviceCode ? { serviceCode } : {}), ...(originPincode ? { OR: [{ originPincode }, { originPincode: null }] } : {}) }, orderBy: [{ originPincode: "desc" }, { tatDays: "asc" }], take: 1 } } });
-  const row = matrix?.rows[0];
-  return row ? { found: true, tatDays: row.tatDays, originCity: row.originCity, destinationCity: row.destinationCity, serviceCode: row.serviceCode, matrixName: matrix.name } : { found: false };
+  const matrix = await prisma.tatMatrix.findFirst({ where: { isActive: true, effectiveFrom: { lte: new Date() }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: new Date() } }] }, orderBy: { effectiveFrom: "desc" }, include: { rows: { where: { destinationPincode, ...(serviceCode ? { serviceCode } : {}), ...(originPincode ? { OR: [{ originPincode }, { originPincode: null }] } : { originPincode: null }) }, orderBy: { tatDays: "desc" }, take: 100 } } });
+  const row = originPincode ? matrix?.rows.find(candidate => candidate.originPincode === originPincode) ?? matrix?.rows[0] : matrix?.rows[0];
+  const coverage = getPincodeCoverage(destinationPincode);
+  const endMile = coverage && /^delivery$/i.test(coverage.deliveryStatus) ? coverage.endMileTatDays : null;
+  return row
+    ? { found: true, tatDays: row.tatDays, originCity: row.originCity, destinationCity: row.destinationCity, serviceCode: row.serviceCode, matrixName: matrix!.name, endMileTatDays: endMile, hasActiveSchedule: true }
+    : { found: false, endMileTatDays: endMile, destinationCity: coverage?.district ?? null, hasActiveSchedule: Boolean(matrix) };
 }
