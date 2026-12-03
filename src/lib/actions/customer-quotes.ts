@@ -11,11 +11,12 @@ export async function checkCustomerServiceabilityAction(prev: CheckServiceabilit
     if (!result.ok)
         return result;
     const customer = await prisma.customer.findUnique({ where: { id: customerId }, include: { allowedCouriers: true, onboardingApplication: true } });
+    const directProposal = await prisma.quotation.findFirst({ where: { customerId, applicationId: null, status: "ACCEPTED" }, select: { id: true } });
     const weight = calculateVolumetricWeight({ actualWeightKg: Number(fd.get("weightKg")), lengthCm: Number(fd.get("lengthCm")) || undefined, widthCm: Number(fd.get("widthCm")) || undefined, heightCm: Number(fd.get("heightCm")) || undefined });
     const zone = determineZone(String(fd.get("pickupPincode")), String(fd.get("deliveryPincode")));
     const signed = await getSignedCustomerSellPrice(customerId, zone, weight.chargeableWeightKg);
     const quotes = await Promise.all((result.quotes ?? [])
-        .filter(q => !customer?.onboardingApplication || customer.allowedCouriers.some(c => c.courierPartnerId === q.courierPartnerId))
+        .filter(q => !(customer?.onboardingApplication || directProposal) || customer?.allowedCouriers.some(c => c.courierPartnerId === q.courierPartnerId))
         .map(async (q) => {
             const sell = signed?.hasSignedAgreement
                 ? signed.price > 0 ? signed : null

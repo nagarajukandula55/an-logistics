@@ -358,6 +358,9 @@ export async function assignOrderToCourierAction(formData: FormData) {
   }
 
   const partner = branch.courierPartner;
+  const commercialCustomer = order.customerId ? await prisma.customer.findUnique({ where: { id: order.customerId }, select: { onboardingApplication: { select: { id: true } }, allowedCouriers: { select: { courierPartnerId: true } } } }) : null;
+  const directProposal = order.customerId ? await prisma.quotation.findFirst({ where: { customerId: order.customerId, applicationId: null, status: "ACCEPTED" }, select: { id: true } }) : null;
+  if ((commercialCustomer?.onboardingApplication || directProposal) && !commercialCustomer?.allowedCouriers.some(c => c.courierPartnerId === partner.id)) throw new Error("This courier is not allocated to the customer.");
   if (session.user.role === "STAFF" || session.user.role === "COLLABORATOR") {
     const allowed = await prisma.userCourierAssignment.findUnique({ where: { userId_courierPartnerId: { userId: session.user.id, courierPartnerId: partner.id } }, select: { userId: true } });
     if (!allowed) throw new Error("This courier is not assigned to your account");
@@ -391,6 +394,7 @@ export async function assignOrderToCourierAction(formData: FormData) {
   let chargedAmount = order.chargedAmount;
   const chargeableWeight = (order.shipmentDetails as { chargeableWeightKg?: number } | null)?.chargeableWeightKg ?? order.weightKg;
   const signedAgreement = await hasSignedCustomerRateAgreement(order.customerId);
+  if (directProposal && !signedAgreement) throw new Error("A current signed rate agreement is required before dispatching this customer's shipment.");
   if (signedAgreement && (!order.pickupPincode || !order.deliveryPincode || !chargeableWeight)) throw new Error("A signed agreement requires both pincodes and a chargeable weight before dispatch.");
   const signedRate = order.pickupPincode && order.deliveryPincode && chargeableWeight
     ? await getSignedCustomerSellPrice(order.customerId, determineZone(order.pickupPincode, order.deliveryPincode), chargeableWeight)
@@ -499,6 +503,14 @@ export async function getProviderQuotesForOrder(orderId: string): Promise<Provid
     const assignments = await prisma.userCourierAssignment.findMany({ where: { userId: session.user.id }, select: { courierPartnerId: true } });
     const allowed = new Set(assignments.map((a) => a.courierPartnerId));
     branches = branches.filter((branch) => allowed.has(branch.courierPartnerId));
+  }
+  if (order.customerId) {
+    const customer = await prisma.customer.findUnique({ where: { id: order.customerId }, select: { onboardingApplication: { select: { id: true } }, allowedCouriers: { select: { courierPartnerId: true } } } });
+    const direct = await prisma.quotation.findFirst({ where: { customerId: order.customerId, applicationId: null, status: "ACCEPTED" }, select: { id: true } });
+    if (customer?.onboardingApplication || direct) {
+      const allowed = new Set(customer?.allowedCouriers.map(c => c.courierPartnerId) ?? []);
+      branches = branches.filter(branch => allowed.has(branch.courierPartnerId));
+    }
   }
   const weightKg = order.weightKg ?? 0;
   const zone = determineZone(order.pickupPincode ?? "", order.deliveryPincode);

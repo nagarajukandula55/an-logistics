@@ -89,7 +89,8 @@ export async function createCustomerBookingAction(_prev: CreateCustomerBookingSt
     const duplicate = await prisma.order.findUnique({ where: { bookingKey: data.bookingKey } });
     if (duplicate)
         return duplicate.customerId === customerId ? { ok: true, trackingCode: duplicate.trackingCode, providerRef: duplicate.providerRef || undefined, message: "Request already recorded. Check tracking for the latest docket status." } : { ok: false, error: "Please reload and try again." };
-    if (customer.onboardingApplication && !customer.allowedCouriers.some(c => c.courierPartnerId === data.courierPartnerId))
+    const directProposal = await prisma.quotation.findFirst({ where: { customerId, applicationId: null, status: "ACCEPTED" }, select: { id: true } });
+    if ((customer.onboardingApplication || directProposal) && !customer.allowedCouriers.some(c => c.courierPartnerId === data.courierPartnerId))
         return { ok: false, error: "This courier is not allocated to your account." };
     const branch = await prisma.courierBranch.findUnique({
         where: { id: data.courierBranchId },

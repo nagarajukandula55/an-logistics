@@ -86,6 +86,20 @@ test('weight-band boundaries select the lower band exactly once', async () => {
   assert.equal((await pricing.getSellPrice('market', 'LOCAL', 1, 'customer')).price, 60);
 });
 
+test('a signed rate card cannot be used before its effective date or after deactivation', async () => {
+  const card = { id: 'rate', isActive: true, effectiveFrom: new Date('2099-01-01'), minMarginPercent: null, slabs: [{ zone: 'LOCAL', minWeightKg: 0, maxWeightKg: 5, price: 100 }] };
+  const pricing = load('src/lib/sell-pricing.ts', { ...common, '@/lib/prisma': { prisma: {
+    agreement: { findFirst: async () => ({ sellRateCardId: 'rate', rateSnapshot: card.slabs }) },
+    sellRateCard: { findUnique: async () => card },
+  } } });
+  assert.equal((await pricing.getSignedCustomerSellPrice('customer', 'LOCAL', 1)).price, 0);
+  card.effectiveFrom = new Date('2020-01-01');
+  card.isActive = false;
+  assert.equal((await pricing.getSignedCustomerSellPrice('customer', 'LOCAL', 1)).price, 0);
+  card.isActive = true;
+  assert.equal((await pricing.getSignedCustomerSellPrice('customer', 'LOCAL', 1)).price, 100);
+});
+
 const booking = { bookingKey: 'c6863aa0-3c54-4694-961b-08f31b724b90', pickupContactName: 'Sender', pickupContactPhone: '9876543210', pickupCity: 'Bengaluru', pickupState: 'Karnataka', deliveryCity: 'Mumbai', deliveryState: 'Maharashtra', lengthCm: 10, widthCm: 10, heightCm: 10, declaredValue: 500, packageDescription: 'Books', invoiceNumber: '', ewayBill: '', pickupDate: '2099-10-18', goodsConsent: 'on', pickupAddress: '10 Example Street', pickupPincode: '560001', deliveryAddress: '20 Example Street', deliveryContactName: 'Recipient', deliveryContactPhone: '9876543210', deliveryPincode: '400001', weightKg: 1, courierPartnerId: 'unallocated', courierBranchId: 'branch' };
 function bookingActions(prisma) {
   return load('src/lib/actions/customer-booking.ts', {
@@ -97,7 +111,13 @@ function bookingActions(prisma) {
   });
 }
 test('a forged courier ID is rejected before any provider call or order write', async () => {
-  const actions = bookingActions({ customer: { findUnique: async () => ({ onboardingApplication: { id: 'lead' }, allowedCouriers: [{ courierPartnerId: 'allocated' }] }) }, order: { findUnique: async () => null } });
+  const actions = bookingActions({ customer: { findUnique: async () => ({ onboardingApplication: { id: 'lead' }, allowedCouriers: [{ courierPartnerId: 'allocated' }] }) }, quotation: { findFirst: async () => null }, order: { findUnique: async () => null } });
+  const result = await actions.createCustomerBookingAction({}, form(booking));
+  assert.equal(result.ok, false);
+  assert.match(result.error, /not allocated/);
+});
+test('a direct proposal customer cannot book an unallocated courier', async () => {
+  const actions = bookingActions({ customer: { findUnique: async () => ({ onboardingApplication: null, allowedCouriers: [{ courierPartnerId: 'allocated' }] }) }, quotation: { findFirst: async () => ({ id: 'proposal' }) }, order: { findUnique: async () => null } });
   const result = await actions.createCustomerBookingAction({}, form(booking));
   assert.equal(result.ok, false);
   assert.match(result.error, /not allocated/);

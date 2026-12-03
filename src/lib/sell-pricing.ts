@@ -97,7 +97,7 @@ export async function getSignedCustomerSellPrice(
 ): Promise<{ hasSignedAgreement: boolean; price: number; minMarginPercent: number | null; sellRateCardId: string } | null> {
   const card = await getSignedCustomerRateCard(customerId);
   if (!card) return null;
-  if (!matchesSignedRateSnapshot(card.agreementRateSnapshot, card.slabs)) {
+  if (!card.isActive || card.effectiveFrom > new Date() || !matchesSignedRateSnapshot(card.agreementRateSnapshot, card.slabs)) {
     return { hasSignedAgreement: true, price: 0, minMarginPercent: card.minMarginPercent, sellRateCardId: card.id };
   }
   const slab = card.slabs.find((s) => s.zone === zone && weightKg > s.minWeightKg && weightKg <= s.maxWeightKg);

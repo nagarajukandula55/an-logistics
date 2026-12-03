@@ -11,7 +11,7 @@ function load(prisma) {
   const dependencies = {
     '@/lib/prisma': { prisma }, '@/lib/onboarding': { requireOnboardingAdmin: async () => ({ session: { user: { email: 'admin@example.com' } } }) },
     '@/lib/marketplace-tenant': { getMarketplaceTenantId: async () => 'marketplace' }, 'next/cache': { revalidatePath() {} },
-    bcryptjs: { hash: async () => 'hashed' }, '@prisma/client': { Prisma: { TransactionIsolationLevel: { Serializable: 'Serializable' } } }, zod: require('zod'),
+    bcryptjs: { default: { hash: async () => 'hashed' } }, '@prisma/client': { Prisma: { TransactionIsolationLevel: { Serializable: 'Serializable' } } }, zod: require('zod'),
   };
   vm.runInNewContext(code, { module: ref, exports: ref.exports, require: name => dependencies[name] ?? require(name), Date, Buffer, console });
   return ref.exports;
@@ -45,4 +45,14 @@ test('final rates require a linked customer, explicit confirmation and exact con
   assert.match((await actions.confirmDirectProposalRatesAction(fd)).error, /start at 0/i);
   fd.set('slabsJson', JSON.stringify([{ zone: 'LOCAL', minWeightKg: 0, maxWeightKg: 5, price: 100 }]));
   assert.match((await actions.confirmDirectProposalRatesAction(fd)).error, /link a customer/i);
+});
+
+test('a signed agreement for another proposal cannot activate this customer', async () => {
+  let writes = 0;
+  const quote = { id: 'q1', applicationId: null, status: 'ACCEPTED', recipientEmail: 'raju@example.com', customer: { id: 'customer', isActive: false, agreements: [{ sourceQuotationId: 'q2', status: 'SIGNED', sellRateCardId: 'card', renewalDate: null }] } };
+  const actions = load({ $transaction: async callback => callback({ quotation: { findUnique: async () => quote }, customerCourier: { createMany: async () => writes++ }, user: { create: async () => writes++ }, customer: { update: async () => writes++ } }) });
+  const result = await actions.activateDirectProposalCustomerAction('q1', ['courier']);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /this proposal/i);
+  assert.equal(writes, 0);
 });

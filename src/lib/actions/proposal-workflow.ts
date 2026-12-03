@@ -104,7 +104,7 @@ async function activateCustomer(id: string, courierIds: string[]) {
     const quote = await tx.quotation.findUnique({ where: { id }, include: { customer: { include: { agreements: true } } } });
     if (!quote || quote.applicationId || quote.status !== "ACCEPTED" || !quote.customer || !quote.recipientEmail) throw new Error("A confirmed direct proposal and linked customer are required.");
     if (quote.customer.isActive) throw new Error("Customer is already active.");
-    if (!quote.customer.agreements.some(a => a.status === "SIGNED" && a.sellRateCardId && (!a.renewalDate || a.renewalDate > new Date()))) throw new Error("A signed agreement with final rates is required before activation.");
+    if (!quote.customer.agreements.some(a => a.sourceQuotationId === quote.id && a.status === "SIGNED" && a.sellRateCardId && (!a.renewalDate || a.renewalDate > new Date()))) throw new Error("A signed agreement for this proposal with final rates is required before activation.");
     if (await tx.courierPartner.count({ where: { id: { in: uniqueIds }, status: "ACTIVE" } }) !== uniqueIds.length) throw new Error("Select active couriers only.");
     if (await tx.user.findUnique({ where: { email: quote.recipientEmail } })) throw new Error("This email already has a login. Resolve the account before activation.");
     await tx.customerCourier.createMany({ data: uniqueIds.map(courierPartnerId => ({ customerId: quote.customer!.id, courierPartnerId })), skipDuplicates: true });

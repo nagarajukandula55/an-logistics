@@ -121,7 +121,7 @@ export async function generateCustomerInvoiceAction(_prev: ActionState, formData
   const customer = await prisma.customer.findUnique({ where: { id: parsed.data.customerId }, select: { tenantId: true, name: true, paymentTermsDays: true, billingCycle: true } });
   if (!customer?.tenantId) return { ok: false, error: "Customer is not attached to a tenant" };
   const signedAgreement = await prisma.agreement.findFirst({ where: { customerId: parsed.data.customerId, status: "SIGNED", sellRateCardId: { not: null }, OR: [{ renewalDate: null }, { renewalDate: { gt: new Date() } }] }, select: { id: true } });
-  if (signedAgreement && (parsed.data.billingMode !== "FORTNIGHTLY" || !isCompleteFortnight(parsed.data.periodStart, parsed.data.periodEnd))) return { ok: false, error: "Signed commercial accounts must be invoiced for a complete fortnight: 1–15 or 16–month end." };
+  if ((signedAgreement || customer.billingCycle === "FORTNIGHTLY") && (parsed.data.billingMode !== "FORTNIGHTLY" || !isCompleteFortnight(parsed.data.periodStart, parsed.data.periodEnd))) return { ok: false, error: "Fortnightly commercial accounts must be invoiced for a complete fortnight: 1-15 or 16-month end." };
   const invoiced = (await prisma.invoiceLineItem.findMany({ where: { order: { customerId: parsed.data.customerId }, invoice: { customerId: parsed.data.customerId } }, select: { orderId: true } })).map((line) => line.orderId).filter(Boolean) as string[];
   if (parsed.data.billingMode === "PER_SHIPMENT" && parsed.data.orderId && invoiced.includes(parsed.data.orderId)) return { ok: false, error: "That shipment has already been invoiced" };
   const orders = parsed.data.billingMode === "PER_SHIPMENT"
