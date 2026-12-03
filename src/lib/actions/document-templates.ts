@@ -27,6 +27,8 @@ export async function saveDocumentTemplateAction(formData: FormData) {
   });
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid template" };
   const data = parsed.data;
+  if (!data.html.includes("{{RATE_TABLE}}")) return { ok: false, error: "Add {{RATE_TABLE}} to show the selected rates in this document" };
+  if (!data.html.includes("{{TERMS}}")) return { ok: false, error: "Add {{TERMS}} to show the commercial terms in this document" };
   if (data.courierPartnerId && !await prisma.courierPartner.findUnique({ where: { id: data.courierPartnerId }, select: { id: true } })) return { ok: false, error: "Courier not found" };
   try {
     if (data.id) {

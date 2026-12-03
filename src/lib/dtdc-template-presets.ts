@@ -8,7 +8,7 @@ export const DTDC_REFERENCE_TERMS = `GST at 18% applies to the agreed freight an
 Fuel surcharge and other service surcharges apply as per the selected DTDC rate schedule and its effective date.
 Volumetric weight is calculated using the applicable service divisor: air L x B x H in centimetres / 5000; surface L x B x H in centimetres / 4750.
 COD, RTO, insurance or risk surcharge, pickup, ODA, special destination and other applicable charges are billed as per the selected DTDC schedule.
-Payment is due within the customer-specific credit period stated in the quotation or agreement. Rates remain subject to the signed commercial schedule.`;
+Account billing is fortnightly only: the 1st to 15th and 16th to month-end are separate invoice periods. Payment is due on the invoice date specified under the agreed credit terms. Rates remain indicative until discussion and confirmation in a signed commercial schedule. Shippers must provide accurate contents, addresses, weight, dimensions, packaging and documents; prohibited or restricted goods require courier approval. Pickup, delivery and TAT depend on serviceability and cut-off times. Claims and insurance follow the final agreement and applicable law.`;
 
 const sharedStyles = `
   @page{size:A4;margin:18mm}

@@ -8,6 +8,12 @@ export type SourceRateRow = {
 
 const cents = (amount: number) => Math.round(amount * 100) / 100;
 
+/** Workbook pickup: per charged kg with a minimum per consignment. */
+export function priorityPickupCost(weightKg: number, perKg: number | null, minimum: number | null): number {
+  if (perKg == null) return 0;
+  return cents(Math.max(minimum ?? 0, Math.ceil(weightKg - 1e-9) * perKg));
+}
+
 /** Priority Dox: up to 250 g, up to 500 g, then each additional 500 g. */
 export function priorityDoxCost(rows: SourceRateRow[], lane: string, weightKg: number): number | null {
   const selected = rows.filter(row => row.lane === lane);

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { selectCustomerCostSchedule } from "@/lib/nel-pricing";
+import { mlbSafeSellRate } from "@/lib/mlb-safe-rate";
 
 export type IndicativeRate = { category: string; categoryLabel: string; courierName: string; source: string; serviceCode: string; lane: string; minWeightKg: number; maxWeightKg: number; sourceRate: number; costPrice: number; defaultSellRate: number };
 
@@ -21,7 +22,7 @@ export async function getIndicativeRates(input: { businessModel: string; baseCit
   const rates = matrices.flatMap((matrix) => matrix.rows.map((row) => {
     const sourceRate = row.sourceCostPrice ?? row.costPrice;
     const adjustedCost = Math.round(sourceRate * (1 + matrix.costAdjustmentPercent / 100) * 100) / 100;
-    return { category, categoryLabel: categoryLabels[category] ?? category, courierName: matrix.courierPartner.name, source: matrixType === "CPDP_ECOM" ? `${levelCode} CPDP` : matrixType === "DOMESTIC_TS_BASE" ? "Domestic TS +55%" : "MLB blue table +55%", serviceCode: matrix.serviceCode, lane: row.lane, minWeightKg: row.minWeightKg, maxWeightKg: row.maxWeightKg, sourceRate, costPrice: adjustedCost, defaultSellRate: Math.round(adjustedCost * 2 * 100) / 100 };
+    return { category, categoryLabel: categoryLabels[category] ?? category, courierName: matrix.courierPartner.name, source: matrixType === "CPDP_ECOM" ? `${levelCode} CPDP` : matrixType === "DOMESTIC_TS_BASE" ? "Domestic TS +55%" : "MLB blue table +55% with conservative pickup allowance; GST extra", serviceCode: matrix.serviceCode, lane: row.lane, minWeightKg: row.minWeightKg, maxWeightKg: row.maxWeightKg, sourceRate, costPrice: adjustedCost, defaultSellRate: matrixType === "MLB_REVERSE" ? mlbSafeSellRate({ costPrice: adjustedCost, weightBasis: row.weightBasis, minWeightKg: row.minWeightKg, maxWeightKg: row.maxWeightKg, pickupChargePerKg: matrix.pickupChargePerKg, pickupMinimumCharge: matrix.pickupMinimumCharge, fuelSurchargePercent: matrix.fuelSurchargePercent, includesFuelSurcharge: matrix.includesFuelSurcharge, bookCost: matrix.bookCost }) : Math.round(adjustedCost * 2 * 100) / 100 };
   }));
   const locationSchedule = schedule === "DOMESTIC_TS_BASE" ? "Branch" : "MLB";
   return { source: categoryLabels[category] ? `${categoryLabels[category]}${category.startsWith("BIZ_") ? ` - ${locationSchedule}` : ""}` : `${category} - ${locationSchedule}`, rates };

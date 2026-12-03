@@ -8,7 +8,7 @@ const path = require('node:path');
 const source = path.join(__dirname, '..', 'src/lib/walkin-source-rate.ts');
 const moduleRef = { exports: {} };
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(source, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { module: moduleRef, exports: moduleRef.exports });
-const { priorityCost } = moduleRef.exports;
+const { priorityCost, priorityPickupCost } = moduleRef.exports;
 const matrices = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'prisma/rate-data/dtdc-rates.json'), 'utf8')).matrices;
 const rows = segment => matrices.find(m => m.customerSegment === segment && m.serviceCode === 'PRIORITY').rows.map(row => ({ ...row, costPrice: Math.round(row.sourceCostPrice * 1.55 * 100) / 100 }));
 
@@ -27,4 +27,11 @@ test('material uses the source per-kg band and minimum 3 kg weight', () => {
   assert.equal(priorityCost(nonDox, 'NON_DOC', 'LOCAL', 0.5), Math.round(3 * local.find(r => r.minWeightKg === 3).costPrice * 100) / 100);
   assert.equal(priorityCost(nonDox, 'NON_DOC', 'LOCAL', 25.1), Math.round(26 * local.find(r => r.minWeightKg === 25.001).costPrice * 100) / 100);
   assert.equal(priorityCost(nonDox, 'NON_DOC', 'UNKNOWN', 5), null);
+});
+
+test('pickup uses the workbook per-kg charge with a minimum per consignment', () => {
+  assert.equal(priorityPickupCost(0.25, 7, 35), 35);
+  assert.equal(priorityPickupCost(5, 7, 35), 35);
+  assert.equal(priorityPickupCost(5.1, 7, 35), 42);
+  assert.equal(priorityPickupCost(3, null, null), 0);
 });

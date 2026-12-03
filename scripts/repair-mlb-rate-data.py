@@ -165,7 +165,8 @@ def make_matrix(sheet: str, service: str, header_index: int, title: str, rows, s
         "gstPercent": 18,
         "rows": rows,
         "includesFuelSurcharge": False,
-        "fuelSurchargePercent": 36.5,
+        "fuelSurchargePercent": (23 if service == "SURFACE_CARGO" else 21.5) if sheet.startswith("Srinagar") else 38 if service in ("SURFACE_CARGO", "7D", "7G") else 36.5,
+        "bookCost": 12 if segment.startswith("B2C_ECOM") else None,
         "pickupChargePerKg": 7,
         "pickupMinimumCharge": 35,
     }

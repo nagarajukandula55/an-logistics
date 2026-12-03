@@ -10,7 +10,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!q) return NextResponse.json({ error: "Quotation not found" }, { status: 404 });
   const html = renderQuotationHtml({
     quoteNumber: q.quoteNumber,
-    customerName: q.application?.company || q.application?.name || q.customer?.name || "Customer",
+    customerName: q.recipientName || q.application?.company || q.application?.name || q.customer?.name || "Customer",
     courierName: q.courierPartner?.name || "Courier",
     templateSource: q.templateSource as "AN_LOGISTICS" | "COURIER",
     validUntil: q.validUntil,

@@ -28,6 +28,7 @@ type Matrix = {
   includesFuelSurcharge?: boolean;
   includesBookCost?: boolean;
   fuelSurchargePercent?: number;
+  bookCost?: number | null;
   pickupChargePerKg?: number;
   pickupMinimumCharge?: number;
   codFixedCharge?: number;
@@ -85,6 +86,7 @@ async function main() {
         fuelSurchargePercent: source.fuelSurchargePercent,
         includesFuelSurcharge: source.includesFuelSurcharge ?? false,
         includesBookCost: source.includesBookCost ?? false,
+        bookCost: source.bookCost,
         costAdjustmentPercent: source.costAdjustmentPercent,
         pickupChargePerKg: source.pickupChargePerKg,
         pickupMinimumCharge: source.pickupMinimumCharge,
@@ -108,6 +110,7 @@ async function main() {
         fuelSurchargePercent: source.fuelSurchargePercent,
         includesFuelSurcharge: source.includesFuelSurcharge ?? false,
         includesBookCost: source.includesBookCost ?? false,
+        bookCost: source.bookCost,
         costAdjustmentPercent: source.costAdjustmentPercent,
         pickupChargePerKg: source.pickupChargePerKg,
         pickupMinimumCharge: source.pickupMinimumCharge,
@@ -177,7 +180,9 @@ async function main() {
         finalizedBy: "DTDC source import",
         effectiveFrom: new Date("2026-01-01"),
         pricingStrategyId: id(`strategy-${audience}`),
-        slabs: { deleteMany: {}, create: [...baseline.values()] },
+        // Keep previously finalized slabs immutable. A new commercial
+        // revision must use a new card and agreement instead of rewriting
+        // rates that a customer may already have accepted.
       },
     });
   }

@@ -32,6 +32,7 @@ export function RoutePricingCalculator({ canDiscount }: { canDiscount: boolean }
         <Field label="Height (cm)" htmlFor="walkin-height" required><Input id="walkin-height" name="heightCm" type="number" step="0.01" min="0.01" required /></Field>
       </>}
       <Field label="Known additional charges (₹)" htmlFor="walkin-extra"><Input id="walkin-extra" name="additionalCharge" type="number" step="0.01" min="0" defaultValue="0" required /></Field>
+      <Field label="DTDC pickup required" htmlFor="walkin-pickup"><Select id="walkin-pickup" name="dtdcPickup" defaultValue="YES"><option value="YES">Yes, include workbook pickup charge</option><option value="NO">No, customer drops off</option></Select></Field>
       <Field label="Tax rate (%)" htmlFor="walkin-tax"><Input id="walkin-tax" name="taxPercent" type="number" step="0.01" min="0" max="100" value={taxPercent} onChange={event => setTaxPercent(event.target.value)} required /></Field>
       {canDiscount && <Field label="Optional discount (%)" htmlFor="walkin-discount"><Input id="walkin-discount" name="discountPercent" type="number" step="0.01" min="0" max="100" defaultValue="0" required /></Field>}
       {!canDiscount && <input type="hidden" name="discountPercent" value="0" />}
@@ -39,6 +40,7 @@ export function RoutePricingCalculator({ canDiscount }: { canDiscount: boolean }
     </form>
     {error && <p className="mt-4 text-sm text-danger">{error}</p>}
     {result && <div className="mt-6 space-y-3">
+      <p className="text-xs text-ink-3">The source workbook excludes FSC, book cost, pickup charges and GST. The estimate includes applicable FSC and selected DTDC pickup in one shipping price, then estimates GST. Confirm any other applicable charges before collecting payment.</p>
       <p className="text-sm text-ink-2">{result.chargeableWeightKg} kg chargeable weight · {shipmentType === "DOC" ? "Document" : "Material"}{result.lane === "AUTO_SAFE" ? " · conservative lane estimate" : ""}</p>
       <p className="rounded-control border border-border p-3 text-sm text-ink-2">{result.notice}</p>
       {result.prices.length === 0 ? null :

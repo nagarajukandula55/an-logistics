@@ -11104,7 +11104,8 @@
       "includesFuelSurcharge": false,
       "fuelSurchargePercent": 36.5,
       "pickupChargePerKg": 7,
-      "pickupMinimumCharge": 35
+      "pickupMinimumCharge": 35,
+      "bookCost": 12
     },
     {
       "idKey": "mlb-bp-&-bs-reverse-ts-7x-60",
@@ -11305,7 +11306,8 @@
       "includesFuelSurcharge": false,
       "fuelSurchargePercent": 36.5,
       "pickupChargePerKg": 7,
-      "pickupMinimumCharge": 35
+      "pickupMinimumCharge": 35,
+      "bookCost": 12
     },
     {
       "idKey": "mlb-bp-&-bs-reverse-ts-7d-65",
@@ -11595,9 +11597,10 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 38,
       "pickupChargePerKg": 7,
-      "pickupMinimumCharge": 35
+      "pickupMinimumCharge": 35,
+      "bookCost": 12
     },
     {
       "idKey": "mlb-bp-&-bs-reverse-ts-7g-71",
@@ -11796,9 +11799,10 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 38,
       "pickupChargePerKg": 7,
-      "pickupMinimumCharge": 35
+      "pickupMinimumCharge": 35,
+      "bookCost": 12
     },
     {
       "idKey": "mlb-bp-&-bs-reverse-ts-7d-93",
@@ -12179,9 +12183,10 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 38,
       "pickupChargePerKg": 7,
-      "pickupMinimumCharge": 35
+      "pickupMinimumCharge": 35,
+      "bookCost": 12
     },
     {
       "idKey": "mlb-nz-(except-sn)-zonal-reverse-ts-express-2",
@@ -13133,7 +13138,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 38,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     },
@@ -13814,7 +13819,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 38,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     },
@@ -14145,7 +14150,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 21.5,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     },
@@ -14359,7 +14364,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 21.5,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     },
@@ -14768,7 +14773,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 23,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     },
@@ -15099,7 +15104,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 21.5,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     },
@@ -15196,7 +15201,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 21.5,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     },
@@ -15371,7 +15376,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 23,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     },
@@ -16325,7 +16330,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 38,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     },
@@ -17006,7 +17011,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 38,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     },
@@ -17960,7 +17965,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 38,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     },
@@ -18563,7 +18568,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 38,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     },
@@ -19517,7 +19522,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 38,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     },
@@ -20198,7 +20203,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 38,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     },
@@ -21165,7 +21170,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 38,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     },
@@ -21742,7 +21747,7 @@
         }
       ],
       "includesFuelSurcharge": false,
-      "fuelSurchargePercent": 36.5,
+      "fuelSurchargePercent": 38,
       "pickupChargePerKg": 7,
       "pickupMinimumCharge": 35
     }

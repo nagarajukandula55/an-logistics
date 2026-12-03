@@ -1225,6 +1225,8 @@ enum QuotationStatus {
 model Quotation {
   id                 String              @id @default(cuid())
   quoteNumber        String              @unique
+  recipientName      String?
+  recipientEmail     String?
   applicationId      String?
   application        PartnerApplication? @relation(fields: [applicationId], references: [id])
   customerId         String?

@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { pincodeSchema } from "@/lib/validation";
 import { calculateVolumetricWeight } from "@/lib/volumetric-weight";
 import { findServiceableBranches } from "@/lib/courier-queries";
-import { priorityCost } from "@/lib/walkin-source-rate";
+import { priorityCost, priorityPickupCost } from "@/lib/walkin-source-rate";
 import { getPincodeCoverage, hasDeliveryCoverage } from "@/lib/pincode-coverage";
 
 const inputSchema = z.object({
@@ -20,6 +20,7 @@ const inputSchema = z.object({
   heightCm: z.coerce.number().positive().max(500).optional(),
   discountPercent: z.coerce.number().min(0).max(100),
   additionalCharge: z.coerce.number().nonnegative().max(100000).default(0),
+  dtdcPickup: z.enum(["YES", "NO"]).default("YES"),
   taxPercent: z.coerce.number().min(0).max(100).default(18),
 }).superRefine((data, context) => {
   if (data.shipmentType === "NON_DOC") {
@@ -81,13 +82,15 @@ export async function calculateRoutePricingAction(formData: FormData): Promise<{
   // applicable source lane by default. A chosen lane remains visible in the
   // result and must be confirmed before a final sale.
   const selected = candidates.sort((a, b) => b.cost - a.cost)[0];
-  const fuelPercent = matrix.includesFuelSurcharge ? 0 : matrix.fuelSurchargePercent ?? 0;
-  const courierCost = Math.round(selected.cost * (1 + fuelPercent / 100) * 100) / 100;
-  const standardPrice = Math.ceil(courierCost * 2 * 100) / 100; // agreed 2× adjusted source cost, including FSC when separate
+  // The MLB +55% source-cost uplift is the agreed FSC allowance.
+  const pickupCharge = input.dtdcPickup === "YES"
+    ? priorityPickupCost(chargeableWeightKg, matrix.pickupChargePerKg, matrix.pickupMinimumCharge) : 0;
+  const courierCost = Math.round((selected.cost + pickupCharge + (matrix.bookCost ?? 0)) * 100) / 100;
+  const standardPrice = Math.ceil(courierCost * 2 * 100) / 100; // adjusted cost already carries the FSC allowance and pickup
   const floor = courierCost;
   const maximumSafeDiscountPercent = Math.max(0, Math.floor((1 - floor / standardPrice) * 10000) / 100);
   const requested = Math.round(standardPrice * (1 - input.discountPercent / 100) * 100) / 100;
-  const reason = requested < floor ? "Requested discount is below the source cost and fuel charge." : null;
+  const reason = requested < floor ? "Requested discount is below the known source cost, fuel and pickup charges." : null;
   const discountedPrice = reason ? null : requested;
   const subtotal = discountedPrice == null ? null : Math.round((discountedPrice + input.additionalCharge) * 100) / 100;
   const taxAmount = subtotal == null ? null : Math.round(subtotal * input.taxPercent) / 100;
