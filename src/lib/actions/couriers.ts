@@ -17,7 +17,7 @@ import {
 import { getCourierProvider } from "@/lib/courier-providers/registry";
 import { determineZone } from "@/lib/zone";
 import { findServiceableBranches, computePlatformFee, getEffectiveCommission } from "@/lib/courier-queries";
-import { getSellPrice, getSignedCustomerSellPrice, isBelowMarginFloor } from "@/lib/sell-pricing";
+import { getSellPrice, getSignedCustomerSellPrice, hasSignedCustomerRateAgreement, isBelowMarginFloor } from "@/lib/sell-pricing";
 import { pincodeSchema } from "@/lib/validation";
 import { encryptApiKey } from "@/lib/crypto";
 import { debitWalletForOrder } from "@/lib/wallet";
@@ -389,8 +389,11 @@ export async function assignOrderToCourierAction(formData: FormData) {
   // customer. If the agreed card has no matching slab, leave the order
   // unassigned and make operations fix the rate card first.
   let chargedAmount = order.chargedAmount;
-  const signedRate = order.pickupPincode && order.deliveryPincode
-    ? await getSignedCustomerSellPrice(order.customerId, determineZone(order.pickupPincode, order.deliveryPincode), order.weightKg ?? 0)
+  const chargeableWeight = (order.shipmentDetails as { chargeableWeightKg?: number } | null)?.chargeableWeightKg ?? order.weightKg;
+  const signedAgreement = await hasSignedCustomerRateAgreement(order.customerId);
+  if (signedAgreement && (!order.pickupPincode || !order.deliveryPincode || !chargeableWeight)) throw new Error("A signed agreement requires both pincodes and a chargeable weight before dispatch.");
+  const signedRate = order.pickupPincode && order.deliveryPincode && chargeableWeight
+    ? await getSignedCustomerSellPrice(order.customerId, determineZone(order.pickupPincode, order.deliveryPincode), chargeableWeight)
     : null;
   if (signedRate?.hasSignedAgreement) {
     if (signedRate.price <= 0) throw new Error("The signed rate card has no matching zone and weight slab for this shipment");
@@ -400,6 +403,12 @@ export async function assignOrderToCourierAction(formData: FormData) {
     const sell = await getSellPrice(order.tenantId, zone, order.weightKg ?? 0, order.customerId, session.user.role, partner.id);
     chargedAmount = sell?.price ?? null;
   }
+
+  // Invoice tax must follow the exact price frozen on the dispatched order.
+  const customerTax = chargedAmount != null ? await prisma.customer.findUnique({ where: { id: order.customerId }, select: { taxRatePercent: true } }) : null;
+  const taxRate = customerTax && Number.isFinite(customerTax.taxRatePercent) ? Math.max(0, customerTax.taxRatePercent) : 18;
+  const taxAmount = chargedAmount == null ? null : Math.round(chargedAmount * taxRate) / 100;
+  const totalChargedAmount = chargedAmount == null || taxAmount == null ? null : Math.round((chargedAmount + taxAmount) * 100) / 100;
 
   await prisma.$transaction(async (tx) => {
     // Wallet is debited here — the moment the order actually ships to a
@@ -420,6 +429,8 @@ export async function assignOrderToCourierAction(formData: FormData) {
         assignmentMethod: OrderAssignmentMethod.MANUAL,
         platformFeeAmount,
         chargedAmount,
+        taxAmount,
+        totalChargedAmount,
         status: OrderStatus.ASSIGNED,
         statusEvents: {
           create: {
@@ -496,7 +507,8 @@ export async function getProviderQuotesForOrder(orderId: string): Promise<Provid
   return Promise.all(
     branches.map(async (branch) => {
       const partner = branch.courierPartner;
-      const sell = await getSellPrice(order.tenantId, zone, weightKg, order.customerId, session.user.role, partner.id);
+      const agreed = await getSignedCustomerSellPrice(order.customerId, zone, (order.shipmentDetails as { chargeableWeightKg?: number } | null)?.chargeableWeightKg ?? weightKg);
+      const sell = agreed?.hasSignedAgreement ? agreed.price > 0 ? agreed : null : await getSellPrice(order.tenantId, zone, weightKg, order.customerId, session.user.role, partner.id);
       const provider = await getCourierProvider(partner);
       const commission = await getEffectiveCommission(partner.id, partner);
 

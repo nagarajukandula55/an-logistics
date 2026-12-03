@@ -9,11 +9,13 @@ import { sendAgreementForSignature } from "@/lib/agreements";
 
 const createAgreementSchema = z.object({
   customerId: z.string().min(1, "Select a customer"),
+  sourceQuotationId: z.string().optional(),
   kind: z.nativeEnum(AgreementKind),
   templateSource: z.enum(["AN_LOGISTICS", "COURIER"]),
   partyType: z.enum(["CLIENT", "AGENT"]),
   templateVersion: z.string().min(1, "Template version is required"),
   documentUrl: z.string().url("Enter a valid document URL"),
+  commercialTerms: z.string().trim().min(80, "Summarize the confirmed commercial terms and fortnightly payment terms").max(10000),
   signerName: z.string().optional(),
   signerEmail: z.string().email().optional().or(z.literal("")),
   sellRateCardId: z.string().optional(),
@@ -31,18 +33,23 @@ export async function createAgreementAction(_prev: { ok: boolean; error?: string
   const data = parsed.data;
 
   const customer = await prisma.customer.findUnique({ where: { id: data.customerId }, include: { onboardingApplication: true } });
-  if (!customer || !customer.onboardingApplication?.notes.includes("[RATES_CONFIRMED]")) return { ok: false, error: "Rates must be discussed and confirmed in onboarding before creating an agreement" };
-  if (data.sellRateCardId && !await prisma.sellRateCard.findFirst({ where: { id: data.sellRateCardId, customerId: data.customerId, isFinalized: true } })) return { ok: false, error: "Select a finalized customer rate card before creating the agreement" };
+  const confirmedDirectProposal = customer && await prisma.quotation.findFirst({ where: { customerId: data.customerId, applicationId: null, status: "ACCEPTED" }, select: { id: true } });
+  if (!customer || !(customer.onboardingApplication?.notes.includes("[RATES_CONFIRMED]") || confirmedDirectProposal)) return { ok: false, error: "Confirm final rates in onboarding or the direct proposal workflow before creating an agreement" };
+  if (confirmedDirectProposal && !customer.onboardingApplication && (!data.sourceQuotationId || !await prisma.quotation.findFirst({ where: { id: data.sourceQuotationId, customerId: data.customerId, applicationId: null, status: "ACCEPTED" }, select: { id: true } }))) return { ok: false, error: "Select the confirmed proposal for this agreement" };
+  if (!data.sellRateCardId) return { ok: false, error: "Select the finalized customer rate card that the client will sign" };
+  if (data.sellRateCardId && !await prisma.sellRateCard.findFirst({ where: { id: data.sellRateCardId, customerId: data.customerId, isFinalized: true, ...(data.sourceQuotationId ? { sourceQuotationId: data.sourceQuotationId } : {}) } })) return { ok: false, error: "Select the finalized rate card attached to this confirmed proposal" };
   if (data.documentTemplateId && !await prisma.documentTemplate.findFirst({ where: { id: data.documentTemplateId, kind: "AGREEMENT", isActive: true } })) return { ok: false, error: "Agreement format was not found" };
   const rateCard = data.sellRateCardId ? await prisma.sellRateCard.findUnique({ where: { id: data.sellRateCardId }, include: { slabs: true } }) : null;
   await prisma.agreement.create({
     data: {
       customerId: data.customerId,
+      sourceQuotationId: data.sourceQuotationId || null,
       kind: data.kind,
       templateSource: data.templateSource,
       partyType: data.partyType,
       templateVersion: data.templateVersion,
       documentUrl: data.documentUrl,
+      termsSnapshot: data.commercialTerms,
       signerName: data.signerName || null,
       signerEmail: data.signerEmail || null,
       sellRateCardId: data.sellRateCardId || null,
@@ -124,6 +131,9 @@ export async function sendAgreementForSignatureAction(formData: FormData) {
   await requireOnboardingAdmin();
   const agreementId = String(formData.get("agreementId") ?? "");
   if (!agreementId) throw new Error("Missing agreement id");
+
+  const agreement = await prisma.agreement.findUnique({ where: { id: agreementId }, select: { status: true } });
+  if (agreement?.status === "DRAFT" && formData.get("documentMatches") !== "on") throw new Error("Review the finalized rate table and confirm the signing PDF matches before sending.");
 
   await sendAgreementForSignature(agreementId);
   revalidatePath("/agreements");

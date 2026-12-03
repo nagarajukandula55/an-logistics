@@ -13,17 +13,22 @@ type EmailAttachment = {
   contentType?: string;
 };
 
-export async function sendEmail(params: {
+type EmailParams = {
   to: string | string[];
   subject: string;
   html: string;
   attachments?: EmailAttachment[];
-}): Promise<boolean> {
+  idempotencyKey?: string;
+};
+
+export type EmailSendResult = { ok: true } | { ok: false; error: string };
+
+export async function sendEmailWithResult(params: EmailParams): Promise<EmailSendResult> {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM;
   if (!apiKey || !from) {
     console.error("[email] RESEND_API_KEY/EMAIL_FROM not set — skipped email:", params.subject);
-    return false;
+    return { ok: false, error: "Email sending is not configured. Set RESEND_API_KEY and EMAIL_FROM on the server." };
   }
 
   try {
@@ -36,6 +41,7 @@ export async function sendEmail(params: {
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
+        ...(params.idempotencyKey ? { "Idempotency-Key": params.idempotencyKey } : {}),
       },
       body: JSON.stringify({
         from,
@@ -51,12 +57,21 @@ export async function sendEmail(params: {
       }),
     });
     if (!response.ok) {
-      console.error(`[email] Send failed: ${response.status} ${await response.text().catch(() => "")}`);
-      return false;
+      const detail = await response.text().catch(() => "");
+      console.error(`[email] Send failed: ${response.status} ${detail}`);
+      if (response.status === 403 && /domain is not verified/i.test(detail)) {
+        const domain = from.match(/@([\w.-]+)/)?.[1] ?? "sender";
+        return { ok: false, error: `The ${domain} sender domain is not verified in Resend. Verify it in the Resend account used by this site, then retry. No email was sent.` };
+      }
+      return { ok: false, error: `Email provider rejected this message (HTTP ${response.status}). No email was sent. Check the server logs.` };
     }
-    return true;
+    return { ok: true };
   } catch (error) {
     console.error("[email] Send request failed:", error);
-    return false;
+    return { ok: false, error: "Could not reach the email provider. Delivery is unconfirmed; check Resend before retrying." };
   }
+}
+
+export async function sendEmail(params: EmailParams): Promise<boolean> {
+  return (await sendEmailWithResult(params)).ok;
 }

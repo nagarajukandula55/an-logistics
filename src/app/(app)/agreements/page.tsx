@@ -14,7 +14,7 @@ import { daysUntil } from "@/lib/date";
 export default async function AgreementsPage() {
   await requireOnboardingAdmin();
 
-  const [agreementRows, customers, documentTemplates] = await Promise.all([
+  const [agreementRows, customers, documentTemplates, confirmedProposals] = await Promise.all([
     prisma.agreement.findMany({
       include: { customer: true, sellRateCard: true },
       orderBy: { createdAt: "desc" },
@@ -25,6 +25,7 @@ export default async function AgreementsPage() {
       include: { sellRateCards: { where: { isFinalized: true }, orderBy: { effectiveFrom: "desc" } } },
     }),
     prisma.documentTemplate.findMany({ where: { kind: "AGREEMENT", isActive: true }, select: { id: true, name: true, version: true, courierPartnerId: true }, orderBy: { updatedAt: "desc" } }),
+    prisma.quotation.findMany({ where: { applicationId: null, status: "ACCEPTED", customerId: { not: null } }, select: { id: true, quoteNumber: true, customerId: true }, orderBy: { acceptedAt: "desc" }, take: 200 }),
   ]);
 
   const agreements = agreementRows.map((a) => ({
@@ -37,7 +38,7 @@ export default async function AgreementsPage() {
       <PageHeader
         eyebrow="Customers"
         title="Agreements"
-        description="B2B/B2C commercial agreements with customers using the platform — send for e-sign, track renewal dates, and the signed copy is emailed to both sides automatically once complete."
+        description="Finalized customer card rates are frozen in the agreement and charged on bookings. Review the exact rate schedule against the signing PDF before sending. The current booking card resolves zone and weight; use one uniform service price per slab until service-specific booking rates are configured."
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -52,7 +53,7 @@ export default async function AgreementsPage() {
           </Card>
         </div>
         <div>
-          <NewAgreementForm customers={customers} documentTemplates={documentTemplates} />
+          <NewAgreementForm customers={customers} documentTemplates={documentTemplates} confirmedProposals={confirmedProposals} />
         </div>
       </div>
     </div>

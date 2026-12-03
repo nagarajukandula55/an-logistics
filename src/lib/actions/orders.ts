@@ -61,6 +61,9 @@ export async function createOrderAction(_prev: CreateOrderState, formData: FormD
   const signedRate = data.pickupPincode && data.deliveryPincode && weight
     ? await getSignedCustomerSellPrice(data.customerId, determineZone(data.pickupPincode, data.deliveryPincode), weight.chargeableWeightKg)
     : null;
+  if (data.customerId && !await hasSignedCustomerRateAgreement(data.customerId) && await prisma.quotation.findFirst({ where: { customerId: data.customerId, applicationId: null, status: "ACCEPTED" }, select: { id: true } })) {
+    return { ok: false, message: "A signed, current rate agreement is required before creating a shipment for this customer." };
+  }
   if (await hasSignedCustomerRateAgreement(data.customerId)) {
     if (!data.pickupPincode || !data.deliveryPincode || !weight) {
       return { ok: false, message: "Pickup pincode, delivery pincode, and package weight are required for a customer with a signed rate agreement." };

@@ -26,13 +26,14 @@ test('admin proposal email records recipient, type, source and sent time only af
   };
   const actions = load({
     '@/lib/prisma': { prisma }, '@/lib/onboarding': { requireOnboardingAdmin: async () => {} },
-    '@/lib/email': { sendEmail: async ({ to, html, attachments }) => { assert.equal(to, 'client@example.com'); assert.match(html, /discussion/i); assert.equal(attachments[0].contentId, 'an-logistics-logo'); return true; } },
+    '@/lib/email': { sendEmailWithResult: async ({ to, html, attachments }) => { assert.equal(to, 'client@example.com'); assert.match(html, /discussion/i); assert.equal(attachments[0].contentId, 'an-logistics-logo'); return { ok: true }; } },
     '@/lib/proposal-email-template': { proposalEmailSubject: () => 'Indicative proposal ANP-1 | AN Logistics', renderProposalEmailHtml: () => '<html><body>Discussion rates</body></html>' },
     zod: require('zod'),
     'next/cache': { revalidatePath() {} },
   });
   const preview = await actions.previewProposalEmailAction('q1', 'PROPOSAL', 'client@example.com');
-  await actions.sendProposalEmailAction('q1', 'PROPOSAL', 'client@example.com', true, preview.previewDigest);
+  const result = await actions.sendProposalEmailAction('q1', 'PROPOSAL', 'client@example.com', true, preview.previewDigest);
+  assert.equal(result.ok, true);
   assert.equal(events.length, 1);
   assert.equal(events[0].source, 'ADMIN');
   assert.equal(events[0].triggerType, 'PROPOSAL');
@@ -45,11 +46,13 @@ test('failed delivery leaves the proposal unsent and writes no email event', asy
   let writes = 0;
   const actions = load({
     '@/lib/prisma': { prisma: { quotation: { findUnique: async () => ({ id: 'q2', status: 'DRAFT', quoteNumber: 'ANP-2', title: 'Proposal', termsSnapshot: '', rateSnapshot: [{ zone: "METRO", minWeightKg: 0, maxWeightKg: 5, price: 100 }], tatSnapshot: null, application: { email: 'client@example.com', name: 'Client' }, emailEvents: [] }) }, quotationEmailEvent: { create: () => writes++ } } },
-    '@/lib/onboarding': { requireOnboardingAdmin: async () => {} }, '@/lib/email': { sendEmail: async () => false },
+    '@/lib/onboarding': { requireOnboardingAdmin: async () => {} }, '@/lib/email': { sendEmailWithResult: async () => ({ ok: false, error: 'The angroup.in sender domain is not verified in Resend. No email was sent.' }) },
     '@/lib/proposal-email-template': { proposalEmailSubject: () => 'Proposal', renderProposalEmailHtml: () => '<body>Draft</body>' }, zod: require('zod'), 'next/cache': { revalidatePath() {} },
   });
   const preview = await actions.previewProposalEmailAction('q2', 'PROPOSAL', 'client@example.com');
-  await assert.rejects(actions.sendProposalEmailAction('q2', 'PROPOSAL', 'client@example.com', true, preview.previewDigest), /could not be sent/i);
+  const result = await actions.sendProposalEmailAction('q2', 'PROPOSAL', 'client@example.com', true, preview.previewDigest);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /angroup.in.*not verified/i);
   assert.equal(writes, 0);
 });
 
@@ -59,7 +62,7 @@ test('manual recipient must be valid and explicitly confirmed; preview never sen
   const actions = load({
     '@/lib/prisma': { prisma: { quotation: { findUnique: async () => quote } } },
     '@/lib/onboarding': { requireOnboardingAdmin: async () => {} },
-    '@/lib/email': { sendEmail: async () => { sends++; return true; } },
+    '@/lib/email': { sendEmailWithResult: async () => { sends++; return { ok: true }; } },
     '@/lib/proposal-email-template': { proposalEmailSubject: () => 'Proposal ANP-3', renderProposalEmailHtml: () => '<body>Discussion only</body>' },
     zod: require('zod'), 'next/cache': { revalidatePath() {} },
   });
@@ -78,7 +81,7 @@ test('direct prospect is used as the default recipient and editing the personal 
   const actions = load({
     '@/lib/prisma': { prisma: { quotation: { findUnique: async () => quote } } },
     '@/lib/onboarding': { requireOnboardingAdmin: async () => {} },
-    '@/lib/email': { sendEmail: async () => { sends++; return true; } },
+    '@/lib/email': { sendEmailWithResult: async () => { sends++; return { ok: true }; } },
     '@/lib/proposal-email-template': { proposalEmailSubject: () => 'Proposal ANP-4', renderProposalEmailHtml: input => `<body>${input.personalMessage}</body>` },
     zod: require('zod'), 'next/cache': { revalidatePath() {} },
   });
@@ -94,7 +97,7 @@ test('editing the subject or message requires a fresh preview before sending', a
   const actions = load({
     '@/lib/prisma': { prisma: { quotation: { findUnique: async () => quote } } },
     '@/lib/onboarding': { requireOnboardingAdmin: async () => {} },
-    '@/lib/email': { sendEmail: async () => { throw new Error('Must not send changed copy'); } },
+    '@/lib/email': { sendEmailWithResult: async () => { throw new Error('Must not send changed copy'); } },
     '@/lib/proposal-email-template': { proposalEmailSubject: () => 'Default subject', renderProposalEmailHtml: input => `<body>${input.bodyText}</body>` },
     zod: require('zod'), 'next/cache': { revalidatePath() {} },
   });

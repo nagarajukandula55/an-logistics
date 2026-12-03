@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import type { UserRole } from "@prisma/client";
+import { matchesSignedRateSnapshot } from "@/lib/agreed-rate-snapshot";
 
 /**
  * What we charge for a shipment, as distinct from what a courier charges us
@@ -26,6 +27,10 @@ export async function getSellPrice(
       await prisma.sellRateCard.findFirst({ where: { customerId, courierPartnerId: null, isActive: true, effectiveFrom: { lte: now } }, orderBy: { effectiveFrom: "desc" }, include: { slabs: { where: { isActive: true } } } })
     : null;
   const managed = customerId ? await prisma.partnerApplication.findUnique({ where: { customerId }, select: { id: true } }) : null;
+  const directProposal = customerId ? await prisma.quotation.findFirst({ where: { customerId, applicationId: null, status: "ACCEPTED" }, select: { id: true } }) : null;
+  // Direct commercial accounts may only use the signed agreement resolver.
+  // An expired agreement must never fall back to a draft or generic card.
+  if (directProposal) return null;
   if(managed && !customerCard) return null;
   const card =
     customerCard ??
@@ -64,14 +69,15 @@ export async function getSignedCustomerRateCard(customerId?: string | null) {
       OR: [{ renewalDate: null }, { renewalDate: { gt: now } }],
     },
     orderBy: [{ signedAt: "desc" }, { updatedAt: "desc" }],
-    select: { sellRateCardId: true },
+    select: { sellRateCardId: true, rateSnapshot: true },
   });
   if (!agreement?.sellRateCardId) return null;
 
-  return prisma.sellRateCard.findUnique({
+  const card = await prisma.sellRateCard.findUnique({
     where: { id: agreement.sellRateCardId },
     include: { slabs: { where: { isActive: true } } },
   });
+  return card ? { ...card, agreementRateSnapshot: agreement.rateSnapshot } : null;
 }
 
 export async function hasSignedCustomerRateAgreement(customerId?: string | null): Promise<boolean> {
@@ -91,6 +97,9 @@ export async function getSignedCustomerSellPrice(
 ): Promise<{ hasSignedAgreement: boolean; price: number; minMarginPercent: number | null; sellRateCardId: string } | null> {
   const card = await getSignedCustomerRateCard(customerId);
   if (!card) return null;
+  if (!matchesSignedRateSnapshot(card.agreementRateSnapshot, card.slabs)) {
+    return { hasSignedAgreement: true, price: 0, minMarginPercent: card.minMarginPercent, sellRateCardId: card.id };
+  }
   const slab = card.slabs.find((s) => s.zone === zone && weightKg > s.minWeightKg && weightKg <= s.maxWeightKg);
   if (!slab) return { hasSignedAgreement: true, price: 0, minMarginPercent: card.minMarginPercent, sellRateCardId: card.id };
   return { hasSignedAgreement: true, price: slab.price, minMarginPercent: card.minMarginPercent, sellRateCardId: card.id };

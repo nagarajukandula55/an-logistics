@@ -137,6 +137,7 @@ function AgreementRow({ agreement, customer }: { agreement: Agreement; customer:
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [pdfMatches, setPdfMatches] = useState(false);
 
   function handleSend() {
     setError(null);
@@ -144,6 +145,7 @@ function AgreementRow({ agreement, customer }: { agreement: Agreement; customer:
       try {
         const formData = new FormData();
         formData.set("agreementId", agreement.id);
+        if (pdfMatches) formData.set("documentMatches", "on");
         await sendAgreementForSignatureAction(formData);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not send for signature");
@@ -185,6 +187,7 @@ function AgreementRow({ agreement, customer }: { agreement: Agreement; customer:
       </div>
 
       {error && <p className="text-xs text-danger">{error}</p>}
+      {agreement.status === "DRAFT" && <label className="flex items-start gap-2 text-xs text-ink-2"><input type="checkbox" checked={pdfMatches} onChange={event => setPdfMatches(event.target.checked)} />I reviewed the finalized weight-by-lane table in the preview and confirmed the signing PDF contains these same rates and terms.</label>}
 
       <div className="flex flex-wrap gap-2">
         <a className="text-sm text-accent p-2" href={`/agreements/${agreement.id}/preview`}>Preview terms & rates</a>
@@ -194,7 +197,7 @@ function AgreementRow({ agreement, customer }: { agreement: Agreement; customer:
           </Button>
         )}
         {(agreement.status === "DRAFT" || agreement.status === "SENDING") && (
-          <Button type="button" size="sm" onClick={handleSend} loading={pending}>
+          <Button type="button" size="sm" onClick={handleSend} disabled={agreement.status === "DRAFT" && !pdfMatches} loading={pending}>
             <Send className="size-4" /> {agreement.status === "SENDING" ? "Resume / check send" : "Send for e-sign"}
           </Button>
         )}

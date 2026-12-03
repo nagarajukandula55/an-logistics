@@ -23,3 +23,20 @@ test('branded mail sends its logo inline while preserving an agreement PDF', asy
   assert.equal(sent.attachments[1].content_id, 'an-logistics-logo');
   assert.equal(sent.attachments[1].content_type, 'image/png');
 });
+
+test('unverified Resend sender returns an actionable error without suggesting delivery', async () => {
+  const mod = { exports: {} };
+  const content = fs.readFileSync(path.join(__dirname, '../src/lib/email.ts'), 'utf8');
+  const code = ts.transpileModule(content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  vm.runInNewContext(code, {
+    module: mod, exports: mod.exports, Buffer,
+    require: name => name === '@/lib/email-logo' ? { AN_LOGISTICS_EMAIL_LOGO: '' } : require(name),
+    process: { env: { RESEND_API_KEY: 'test', EMAIL_FROM: 'AN Logistics <noreply@angroup.in>' } },
+    console: { error() {} },
+    fetch: async () => ({ ok: false, status: 403, text: async () => JSON.stringify({ message: 'The angroup.in domain is not verified.', name: 'validation_error' }) }),
+  });
+  const result = await mod.exports.sendEmailWithResult({ to: 'client@example.com', subject: 'Proposal', html: '<p>Rates</p>' });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /angroup\.in sender domain is not verified/i);
+  assert.match(result.error, /No email was sent/);
+});

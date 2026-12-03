@@ -9,3 +9,12 @@ export function parseBillingPeriod(start: string, end: string): { from: Date; to
     to: new Date(`${end}T23:59:59.999+05:30`),
   };
 }
+
+export function isCompleteFortnight(start: string, end: string) {
+  if (!parseBillingPeriod(start, end)) return false;
+  if (start.slice(0, 7) !== end.slice(0, 7)) return false;
+  const first = Number(start.slice(8, 10));
+  const last = Number(end.slice(8, 10));
+  const monthEnd = new Date(Date.UTC(Number(start.slice(0, 4)), Number(start.slice(5, 7)), 0)).getUTCDate();
+  return first === 1 && last === 15 || first === 16 && last === monthEnd;
+}

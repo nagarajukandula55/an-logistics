@@ -30,6 +30,7 @@ const common = {
   '@/lib/signup-options': { SERVICE_OPTIONS: ['Domestic express delivery', 'Domestic surface delivery'] },
   '@/lib/google-drive': { isGoogleDriveConfigured: () => false },
   '@/lib/managed-files': {},
+  '@/lib/agreed-rate-snapshot': { matchesSignedRateSnapshot: () => true },
   '@prisma/client': { Prisma: { TransactionIsolationLevel: { Serializable: 'Serializable' }, PrismaClientKnownRequestError: class PrismaClientKnownRequestError extends Error {} }, AgreementKind: { B2B: 'B2B', B2C: 'B2C', AGENT: 'AGENT' }, AgreementStatus: { DRAFT: 'DRAFT', SENT: 'SENT', SIGNED: 'SIGNED' }, TelegramNotificationEvent: { AGREEMENT_SIGNED: 'AGREEMENT_SIGNED' } },
   bcryptjs: { hash: async () => 'hashed' },
   '@/lib/volumetric-weight': { calculateVolumetricWeight: ({ actualWeightKg, lengthCm, widthCm, heightCm }) => { const volumetricWeightKg = lengthCm && widthCm && heightCm ? (lengthCm * widthCm * heightCm) / 5000 : 0; return { volumetricWeightKg, chargeableWeightKg: Math.max(actualWeightKg, volumetricWeightKg), divisor: 5000, hasDimensions: Boolean(lengthCm && widthCm && heightCm) }; } },
@@ -76,12 +77,12 @@ test('repeat completion does not reactivate rates or send duplicate alerts', asy
 });
 test('onboarded customers never fall back to an unsigned default rate card', async () => {
   let queries = 0;
-  const pricing = load('src/lib/sell-pricing.ts', { '@/lib/prisma': { prisma: { partnerApplication: { findUnique: async () => ({ id: 'lead' }) }, sellRateCard: { findFirst: async () => { queries++; return null; } } } } });
+  const pricing = load('src/lib/sell-pricing.ts', { ...common, '@/lib/prisma': { prisma: { quotation: { findFirst: async () => null }, partnerApplication: { findUnique: async () => ({ id: 'lead' }) }, sellRateCard: { findFirst: async () => { queries++; return null; } } } } });
   assert.equal(await pricing.getSellPrice('market', 'LOCAL', 1, 'customer'), null);
   assert.equal(queries, 1);
 });
 test('weight-band boundaries select the lower band exactly once', async () => {
-  const pricing = load('src/lib/sell-pricing.ts', { '@/lib/prisma': { prisma: { partnerApplication: { findUnique: async () => ({ id: 'lead' }) }, sellRateCard: { findFirst: async () => ({ id: 'rate', minMarginPercent: null, slabs: [{ zone: 'LOCAL', minWeightKg: 1, maxWeightKg: 2, price: 100 }, { zone: 'LOCAL', minWeightKg: 0, maxWeightKg: 1, price: 60 }] }) } } } });
+  const pricing = load('src/lib/sell-pricing.ts', { ...common, '@/lib/prisma': { prisma: { quotation: { findFirst: async () => null }, partnerApplication: { findUnique: async () => ({ id: 'lead' }) }, sellRateCard: { findFirst: async () => ({ id: 'rate', minMarginPercent: null, slabs: [{ zone: 'LOCAL', minWeightKg: 1, maxWeightKg: 2, price: 100 }, { zone: 'LOCAL', minWeightKg: 0, maxWeightKg: 1, price: 60 }] }) } } } });
   assert.equal((await pricing.getSellPrice('market', 'LOCAL', 1, 'customer')).price, 60);
 });
 

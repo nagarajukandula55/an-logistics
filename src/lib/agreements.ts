@@ -5,6 +5,7 @@ import { renderBrandedEmail } from "@/lib/branded-email";
 import { escapeTelegramHtml, notifyOpsTelegram } from "@/lib/telegram";
 import { isGoogleDriveConfigured } from "@/lib/google-drive";
 import { importBytesAsManagedFile } from "@/lib/managed-files";
+import { matchesSignedRateSnapshot } from "@/lib/agreed-rate-snapshot";
 
 /**
  * Zoho Sign access tokens last 60 minutes; cache in-memory per server
@@ -52,7 +53,11 @@ export async function sendAgreementForSignature(agreementId: string): Promise<vo
   const headers = { Authorization: `Zoho-oauthtoken ${token}` };
   const agreement = await prisma.agreement.findUnique({ where: { id: agreementId }, include: { customer: { include: { onboardingApplication: true } } } });
   if (!agreement || !["DRAFT", "SENDING"].includes(agreement.status)) throw new Error("This agreement cannot be sent again.");
-  if (!agreement.sellRateCardId || !agreement.rateSnapshot || !agreement.customer.onboardingApplication?.notes.includes("[RATES_CONFIRMED]")) throw new Error("Rates must be discussed and confirmed in onboarding before this agreement can be sent.");
+  const directRatesConfirmed = await prisma.quotation.findFirst({ where: { customerId: agreement.customerId, applicationId: null, status: "ACCEPTED" }, select: { id: true } });
+  if (!agreement.sellRateCardId || !agreement.rateSnapshot || !(agreement.customer.onboardingApplication?.notes.includes("[RATES_CONFIRMED]") || directRatesConfirmed)) throw new Error("Rates must be discussed and confirmed before this agreement can be sent.");
+  const rateCard = await prisma.sellRateCard.findUnique({ where: { id: agreement.sellRateCardId }, include: { slabs: { where: { isActive: true } } } });
+  if (!rateCard || !rateCard.isFinalized || rateCard.customerId !== agreement.customerId || !matchesSignedRateSnapshot(agreement.rateSnapshot, rateCard.slabs)) throw new Error("The final customer rate card differs from this agreement. Review and create a new agreement draft.");
+  if (!agreement.customer.onboardingApplication && (!agreement.sourceQuotationId || !await prisma.quotation.findFirst({ where: { id: agreement.sourceQuotationId, customerId: agreement.customerId, applicationId: null, status: "ACCEPTED" }, select: { id: true } }) || rateCard.sourceQuotationId !== agreement.sourceQuotationId)) throw new Error("This agreement must reference its confirmed proposal and matching final rate card.");
   const signerEmail = agreement.signerEmail || agreement.customer.email;
   if (!signerEmail) throw new Error("A signer email is required.");
   let requestId = agreement.externalEnvelopeId;

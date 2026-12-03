@@ -601,6 +601,8 @@ model SellRateCard {
   // wins, same as a business's staff all sharing their Customer's card.
   customerId        String?
   customer          Customer?              @relation(fields: [customerId], references: [id])
+  sourceQuotationId String?
+  sourceQuotation   Quotation?             @relation(fields: [sourceQuotationId], references: [id])
   name              String
   isActive          Boolean                @default(true)
   // Draft cards remain editable until an administrator explicitly finalizes them.
@@ -625,6 +627,7 @@ model SellRateCard {
 
   @@index([tenantId])
   @@index([customerId])
+  @@index([sourceQuotationId])
   @@index([courierPartnerId])
   @@index([audience, courierPartnerId, tenantId, customerId, isActive])
   @@index([costMatrixId])
@@ -901,6 +904,8 @@ model Agreement {
   id                    String            @id @default(cuid())
   customerId            String
   customer              Customer          @relation(fields: [customerId], references: [id])
+  sourceQuotationId     String?
+  sourceQuotation       Quotation?        @relation(fields: [sourceQuotationId], references: [id])
   kind                  AgreementKind
   status                AgreementStatus   @default(DRAFT)
   templateVersion       String
@@ -926,6 +931,7 @@ model Agreement {
   managedFiles          ManagedFile[]
 
   @@index([customerId])
+  @@index([sourceQuotationId])
   @@index([externalEnvelopeId])
   @@index([renewalDate])
 }
@@ -1243,6 +1249,8 @@ model Quotation {
   rateSnapshot       Json
   tatSnapshot        Json?
   emailEvents        QuotationEmailEvent[]
+  agreements         Agreement[]
+  finalRateCards     SellRateCard[]
   sentAt             DateTime?
   acceptedAt         DateTime?
   createdAt          DateTime            @default(now())
@@ -1262,6 +1270,23 @@ model QuotationEmailEvent {
   sentAt        DateTime  @default(now())
 
   @@index([quotationId, sentAt])
+}
+
+model AdminEmailMessage {
+  id            String    @id @default(cuid())
+  recipient     String
+  recipientName String
+  sender        String
+  subject       String
+  body          String
+  template      String
+  status        String    @default("PENDING") // PENDING, SENT, FAILED, UNCERTAIN
+  error         String?
+  sentAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([createdAt])
+  @@index([recipient, createdAt])
 }
 
 model CustomerCourier {

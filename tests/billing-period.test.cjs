@@ -11,7 +11,7 @@ const code = ts.transpileModule(source, {
 }).outputText;
 const transpiledModule = { exports: {} };
 vm.runInNewContext(code, { module: transpiledModule, exports: transpiledModule.exports });
-const { parseBillingPeriod } = transpiledModule.exports;
+const { parseBillingPeriod, isCompleteFortnight } = transpiledModule.exports;
 
 test('billing period includes both full Indian calendar days', () => {
   const period = parseBillingPeriod('2026-11-01', '2026-11-30');
@@ -27,4 +27,12 @@ test('billing period rejects malformed, impossible, and reversed dates', () => {
 
 test('billing period accepts leap day', () => {
   assert.equal(parseBillingPeriod('2028-02-29', '2028-02-29').from.toISOString(), '2028-02-28T18:30:00.000Z');
+});
+
+test('signed commercial billing accepts only complete Indian fortnights', () => {
+  assert.equal(isCompleteFortnight('2026-12-01', '2026-12-15'), true);
+  assert.equal(isCompleteFortnight('2026-12-16', '2026-12-31'), true);
+  assert.equal(isCompleteFortnight('2028-02-16', '2028-02-29'), true);
+  assert.equal(isCompleteFortnight('2026-12-02', '2026-12-15'), false);
+  assert.equal(isCompleteFortnight('2026-12-01', '2026-12-31'), false);
 });

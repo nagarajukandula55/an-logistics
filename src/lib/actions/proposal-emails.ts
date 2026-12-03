@@ -5,7 +5,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { requireOnboardingAdmin } from "@/lib/onboarding";
-import { sendEmail } from "@/lib/email";
+import { sendEmailWithResult } from "@/lib/email";
 import { type ProposalTatSnapshot } from "@/lib/quotation-html";
 import { proposalEmailSubject, renderProposalEmailHtml, type ProposalEmailType } from "@/lib/proposal-email-template";
 import { AN_LOGISTICS_EMAIL_LOGO } from "@/lib/email-logo";
@@ -54,14 +54,14 @@ export async function sendProposalEmailAction(id: string, triggerType: ProposalE
   if (!previewDigest || digest(recipient, subject, html) !== previewDigest) throw new Error("The proposal changed since your preview. Review the email again before sending.");
   const last = q.emailEvents[0];
   if (last?.triggerType === triggerType && last.recipient.toLowerCase() === recipient.toLowerCase() && Date.now() - last.sentAt.getTime() < 5 * 60_000) throw new Error("This email was sent recently. Refresh the register before sending it again.");
-  const sent = await sendEmail({ to: recipient, subject, html, attachments: [{ filename: "an-logistics-logo.png", content: Buffer.from(AN_LOGISTICS_EMAIL_LOGO, "base64"), contentId: LOGO_CID, contentType: "image/png" }] });
-  if (!sent) throw new Error("Email could not be sent. Check RESEND_API_KEY, EMAIL_FROM and the server logs.");
+  const sent = await sendEmailWithResult({ to: recipient, subject, html, attachments: [{ filename: "an-logistics-logo.png", content: Buffer.from(AN_LOGISTICS_EMAIL_LOGO, "base64"), contentId: LOGO_CID, contentType: "image/png" }] });
+  if (!sent.ok) return { ok: false as const, error: sent.error };
   const now = new Date();
   await prisma.$transaction([
     prisma.quotationEmailEvent.create({ data: { quotationId: q.id, triggerType, source: "ADMIN", recipient, subject, sentAt: now } }),
-    prisma.quotation.update({ where: { id: q.id }, data: triggerType === "PROPOSAL" ? { status: "SENT", sentAt: now } : {} }),
+    prisma.quotation.update({ where: { id: q.id }, data: triggerType === "PROPOSAL" ? { status: "SENT", sentAt: now, recipientEmail: recipient } : {} }),
     ...(triggerType === "PROPOSAL" && q.applicationId ? [prisma.partnerApplication.updateMany({ where: { id: q.applicationId, status: { in: ["NEW", "CONTACTED"] } }, data: { status: "QUOTATION" } })] : []),
   ]);
   revalidatePath("/quotations"); revalidatePath("/onboarding");
-  return { sentAt: now.toISOString(), recipient };
+  return { ok: true as const, sentAt: now.toISOString(), recipient };
 }

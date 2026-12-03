@@ -10,12 +10,14 @@ type Customer = {
   id: string;
   name: string;
   email: string | null;
-  sellRateCards: { id: string; name: string }[];
+  sellRateCards: { id: string; name: string; sourceQuotationId: string | null }[];
 };
 
-export function NewAgreementForm({ customers, documentTemplates }: { customers: Customer[]; documentTemplates: { id: string; name: string; version: string; courierPartnerId: string | null }[] }) {
+export function NewAgreementForm({ customers, documentTemplates, confirmedProposals }: { customers: Customer[]; documentTemplates: { id: string; name: string; version: string; courierPartnerId: string | null }[]; confirmedProposals: { id: string; quoteNumber: string; customerId: string | null }[] }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [customerId, setCustomerId] = useState("");
+  const [sourceQuotationId, setSourceQuotationId] = useState("");
+  const [cardId, setCardId] = useState("");
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -28,6 +30,7 @@ export function NewAgreementForm({ customers, documentTemplates }: { customers: 
       if (result.ok) {
         formRef.current?.reset();
         setCustomerId("");
+        setSourceQuotationId(""); setCardId("");
         setSuccess(true);
       } else {
         setError(result.error ?? "Could not create agreement");
@@ -50,7 +53,7 @@ export function NewAgreementForm({ customers, documentTemplates }: { customers: 
               name="customerId"
               required
               value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
+              onChange={(e) => { setCustomerId(e.target.value); setSourceQuotationId(""); setCardId(""); }}
             >
               <option value="">Select a customer…</option>
               {customers.map((c) => (
@@ -60,6 +63,7 @@ export function NewAgreementForm({ customers, documentTemplates }: { customers: 
               ))}
             </Select>
           </Field>
+          {confirmedProposals.some(q => q.customerId === customerId) && <Field label="Confirmed proposal" htmlFor="sourceQuotationId" required hint="Link this agreement to the exact customer proposal"><Select id="sourceQuotationId" name="sourceQuotationId" required value={sourceQuotationId} onChange={e => { setSourceQuotationId(e.target.value); setCardId(""); }}><option value="">Select proposal</option>{confirmedProposals.filter(q => q.customerId === customerId).map(q => <option key={q.id} value={q.id}>{q.quoteNumber}</option>)}</Select></Field>}
           <Field label="Agreement party" htmlFor="partyType" hint="Choose the commercial relationship">
             <Select id="partyType" name="partyType" defaultValue="CLIENT">
               <option value="CLIENT">Client agreement</option>
@@ -73,7 +77,8 @@ export function NewAgreementForm({ customers, documentTemplates }: { customers: 
             </Select>
           </Field>
           <Field label="Kind" htmlFor="kind" required>
-            <Select id="kind" name="kind" defaultValue="B2C" required>
+            <Select id="kind" name="kind" defaultValue="" required>
+              <option value="">Choose the customer type</option>
               <option value="B2B">B2B — business customer</option>
               <option value="B2C">B2C — individual customer</option>
             </Select>
@@ -83,6 +88,9 @@ export function NewAgreementForm({ customers, documentTemplates }: { customers: 
           </Field>
           <Field label="Document URL" htmlFor="documentUrl" required hint="Filled agreement PDF, fetchable by the server">
             <Input id="documentUrl" name="documentUrl" type="url" required />
+          </Field>
+          <Field label="Final commercial terms summary" htmlFor="commercialTerms" hint="This appears in the in-app agreement preview. Check that the signed PDF contains the full confirmed terms.">
+            <textarea id="commercialTerms" name="commercialTerms" required minLength={80} rows={5} className="w-full rounded-control border border-border bg-surface px-3 py-2 text-sm" defaultValue="Rates in the attached final schedule apply to the agreed services and routes. GST will be added to the invoice. Billing is fortnightly: shipments from the 1st to 15th and 16th to month-end are invoiced in separate periods. Payment is due under the agreed credit terms. Changes require a new signed schedule." />
           </Field>
           <Field label="HTML agreement format" htmlFor="documentTemplateId" hint="Select a saved global or courier-specific format">
             <Select id="documentTemplateId" name="documentTemplateId" defaultValue=""><option value="">Built-in / uploaded PDF only</option>{documentTemplates.map(t => <option key={t.id} value={t.id}>{t.name} / {t.version}{t.courierPartnerId ? " (courier)" : " (global)"}</option>)}</Select>
@@ -96,9 +104,9 @@ export function NewAgreementForm({ customers, documentTemplates }: { customers: 
             </Field>
           </div>
           <Field label="Sell rate card" htmlFor="sellRateCardId" hint="Activated for this customer once signed">
-            <Select id="sellRateCardId" name="sellRateCardId" defaultValue="">
-              <option value="">None</option>
-              {selectedCustomer?.sellRateCards.map((card) => (
+            <Select id="sellRateCardId" name="sellRateCardId" required value={cardId} onChange={e => setCardId(e.target.value)}>
+              <option value="">Select finalized rate card</option>
+              {selectedCustomer?.sellRateCards.filter(card => !sourceQuotationId || card.sourceQuotationId === sourceQuotationId).map((card) => (
                 <option key={card.id} value={card.id}>
                   {card.name}
                 </option>
