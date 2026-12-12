@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { TelegramNotificationEvent } from "@prisma/client";
+import { getTelegramConfig } from "@/lib/integration-settings";
 
 /**
  * Per-Customer Telegram linking, mirroring My-Biz-Flow's TelegramSettings
@@ -20,8 +21,8 @@ export function escapeTelegramHtml(value: string): string {
   return value.replace(/[&<>]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[character]!);
 }
 
-export function buildTelegramConnectLink(customerId: string, slot: TelegramSlot): string {
-  const username = process.env.TELEGRAM_BOT_USERNAME;
+export async function buildTelegramConnectLink(customerId: string, slot: TelegramSlot): Promise<string> {
+  const username = (await getTelegramConfig()).botUsername;
   if (!username) throw new Error("TELEGRAM_BOT_USERNAME is not set");
   const payload = `${customerId}_slot_${slot}`;
   return slot === "group"
@@ -43,8 +44,8 @@ export function parseStartPayload(raw: string): { customerId: string; slot: Tele
  * Telegram's `startgroup` deep link, which prompts "choose a group to add
  * this bot to" rather than opening a DM.
  */
-export function buildTenantTelegramConnectLink(tenantId: string): string {
-  const username = process.env.TELEGRAM_BOT_USERNAME;
+export async function buildTenantTelegramConnectLink(tenantId: string): Promise<string> {
+  const username = (await getTelegramConfig()).botUsername;
   if (!username) throw new Error("TELEGRAM_BOT_USERNAME is not set");
   return `https://t.me/${username}?startgroup=tenant_${tenantId}`;
 }
@@ -96,7 +97,7 @@ export async function findCustomerIdByChatId(chatId: string): Promise<string | n
  * rest of this app's external integrations (accounting-sync.ts, wallet.ts).
  */
 export async function sendRawTelegramMessage(chatId: string, text: string): Promise<boolean> {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const token = (await getTelegramConfig()).botToken;
   if (!token) {
     console.error(`[telegram] TELEGRAM_BOT_TOKEN not set — skipped message to ${chatId}`);
     return false;
@@ -121,7 +122,7 @@ export async function sendRawTelegramMessage(chatId: string, text: string): Prom
 }
 
 export async function sendTelegramDocument(chatId: string, documentUrl: string, caption?: string): Promise<boolean> {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const token = (await getTelegramConfig()).botToken;
   if (!token) return false;
   try {
     const response = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
@@ -208,7 +209,7 @@ export async function notifyOpsTelegram(event: TelegramNotificationEvent, text: 
     select: { event: true, groupChatId: true },
   });
   const eventChannel = channels.find((channel) => channel.event === event);
-  const configuredOpsChat = process.env.TELEGRAM_OPS_GROUP_CHAT_ID?.trim();
+  const configuredOpsChat = (await getTelegramConfig()).opsGroupChatId?.trim();
   const chatIds = [...new Set([eventChannel?.groupChatId, configuredOpsChat].filter((id): id is string => Boolean(id)))];
   if (!chatIds.length) throw new Error(`No Telegram destination configured for ${event}`);
   const results = await Promise.all(chatIds.map((chatId) => sendRawTelegramMessage(chatId, text)));
