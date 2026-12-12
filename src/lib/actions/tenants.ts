@@ -289,3 +289,32 @@ export async function deleteTenantAction(_prev: ActionState, formData: FormData)
   revalidatePath("/tenants");
   return { ok: true };
 }
+
+
+const walletTopUpSchema = z.object({
+  customerId: z.string().min(1),
+  amount: z.coerce.number().positive("Top-up amount must be greater than zero").max(10000000, "Top-up amount is too large"),
+  note: z.string().trim().min(3, "Add a short audit note").max(300),
+});
+
+export type WalletTopUpState = { ok: boolean; error?: string; message?: string };
+
+export async function topUpCustomerWalletAction(_prev: WalletTopUpState, formData: FormData): Promise<WalletTopUpState> {
+  await requireAdmin();
+  const parsed = walletTopUpSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid top-up" };
+  const { customerId, amount, note } = parsed.data;
+  try {
+    await prisma.$transaction(async (tx) => {
+      const wallet = await tx.wallet.upsert({ where: { customerId }, create: { customerId }, update: {} });
+      const balanceAfter = Math.round((wallet.balance + amount) * 100) / 100;
+      await tx.wallet.update({ where: { id: wallet.id }, data: { balance: balanceAfter } });
+      await tx.walletTransaction.create({ data: { walletId: wallet.id, type: "CREDIT", amount, balanceAfter, note: "Admin top-up: " + note } });
+    });
+  } catch {
+    return { ok: false, error: "Could not top up this customer wallet" };
+  }
+  revalidatePath("/tenants/" + String(formData.get("tenantId") ?? ""));
+  revalidatePath("/billing/invoices");
+  return { ok: true, message: "Wallet credited by ₹" + amount.toFixed(2) + "." };
+}
