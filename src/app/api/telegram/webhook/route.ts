@@ -10,6 +10,7 @@ import {
   sendRawTelegramMessage, sendTelegramDocument, sendTelegramDocumentBytes,
 } from "@/lib/telegram";
 import { downloadFileFromGoogleDrive } from "@/lib/google-drive";
+import { getTelegramConfig } from "@/lib/integration-settings";
 
 /**
  * Telegram webhook — see .env.example for the setWebhook call that points
