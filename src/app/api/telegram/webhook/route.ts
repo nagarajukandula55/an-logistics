@@ -37,7 +37,7 @@ type TelegramUpdate = {
 };
 
 export async function POST(request: Request) {
-  const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
+  const expectedSecret = (await getTelegramConfig()).webhookSecret;
   if (!expectedSecret) {
     console.error("[telegram-webhook] TELEGRAM_WEBHOOK_SECRET not set");
     return NextResponse.json({ error: "Webhook not configured" }, { status: 502 });
