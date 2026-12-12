@@ -28,7 +28,7 @@ export function TenantManagementPanel({ tenant }: { tenant: { id: string; name: 
       {tenant.customer && (
         <div className="border-t border-border pt-5">
           <p className="text-sm font-medium text-ink">Customer wallet</p>
-          <p className="mt-1 text-xs text-ink-2">Current balance: <span className="font-medium tabular">₹{\${tenant.customer.balance.toFixed(2)}}</span>. Credits are recorded in the wallet ledger.</p>
+          <p className="mt-1 text-xs text-ink-2">Current balance: <span className="font-medium tabular">₹{tenant.customer.balance.toFixed(2)}</span>. Credits are recorded in the wallet ledger.</p>
           <form action={walletAction} className="mt-3 flex flex-col gap-3">
             <input type="hidden" name="tenantId" value={tenant.id} />
             <input type="hidden" name="customerId" value={tenant.customer.id} />
