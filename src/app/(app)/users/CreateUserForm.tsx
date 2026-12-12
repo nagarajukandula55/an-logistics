@@ -21,7 +21,7 @@ export function CreateUserForm({ tenants }: { tenants: { id: string; name: strin
         <Field label="Login type" htmlFor="new-user-role" required>
           <select id="new-user-role" name="role" defaultValue="STAFF" className="h-10 w-full rounded-control border border-border bg-surface px-3 text-sm text-ink">
             <option value="STAFF">Staff</option><option value="COLLABORATOR">Collaborator</option>
-            <option value="DISPATCHER">Dispatcher</option><option value="DRIVER">Driver</option><option value="WAREHOUSE">Warehouse</option>
+            <option value="DISPATCHER">Dispatcher</option><option value="DRIVER">Driver</option><option value="WAREHOUSE">Warehouse</option><option value="CUSTOMER">Demo customer (@example.invalid only)</option>
           </select>
         </Field>
         <Field label="Tenant / client" htmlFor="new-user-tenant" hint="Leave blank for your tenant">
