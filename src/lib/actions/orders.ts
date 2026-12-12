@@ -94,11 +94,11 @@ export async function createOrderAction(_prev: CreateOrderState, formData: FormD
       deliveryContactName: data.deliveryContactName,
       deliveryContactPhone: data.deliveryContactPhone,
       deliveryPincode: data.deliveryPincode || null,
-      weightKg: data.weightKg,
+      weightKg: data.weightKg ?? null,
       shipmentDetails: weight ? { actualWeightKg: data.weightKg, volumetricWeightKg: weight.volumetricWeightKg, chargeableWeightKg: weight.chargeableWeightKg, volumetricDivisor: weight.divisor, ...(data.lengthCm != null ? { lengthCm: data.lengthCm } : {}), ...(data.widthCm != null ? { widthCm: data.widthCm } : {}), ...(data.heightCm != null ? { heightCm: data.heightCm } : {}) } : undefined,
       packageDescription: data.packageDescription || null,
       chargedAmount,
-      codAmount: data.codAmount,
+      codAmount: data.codAmount ?? null,
       status: OrderStatus.CREATED,
       statusEvents: {
         create: { status: OrderStatus.CREATED, note: "Order created" },
