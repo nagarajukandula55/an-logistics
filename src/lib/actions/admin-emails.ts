@@ -8,6 +8,7 @@ import { requireOnboardingAdmin } from "@/lib/onboarding";
 import { sendEmailWithResult } from "@/lib/email";
 import { renderBrandedEmail } from "@/lib/branded-email";
 import { AN_LOGISTICS_EMAIL_LOGO } from "@/lib/email-logo";
+import { getEmailConfig } from "@/lib/integration-settings";
 
 const schema = z.object({
   recipient: z.email().max(254),
@@ -27,7 +28,8 @@ export async function previewAdminEmailAction(input: Input) {
   const parsed = schema.safeParse(input);
   if (!parsed.success) return { ok: false as const, error: parsed.error.issues[0]?.message || "Complete the recipient and message." };
   const data = parsed.data;
-  return { ok: true as const, html: htmlFor(data).replace("cid:an-logistics-logo", `data:image/png;base64,${AN_LOGISTICS_EMAIL_LOGO}`), digest: hash(data), sender: process.env.EMAIL_FROM || "Not configured", configured: Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM) };
+  const config = await getEmailConfig();
+  return { ok: true as const, html: htmlFor(data).replace("cid:an-logistics-logo", `data:image/png;base64,${AN_LOGISTICS_EMAIL_LOGO}`), digest: hash(data), sender: config.emailFrom || "Not configured", configured: Boolean(config.resendApiKey && config.emailFrom) };
 }
 
 export async function sendAdminEmailAction(input: Input, previewDigest: string, approved: boolean) {
@@ -37,10 +39,11 @@ export async function sendAdminEmailAction(input: Input, previewDigest: string, 
   if (!parsed.success) return { ok: false as const, error: parsed.error.issues[0]?.message || "Complete the recipient and message." };
   const data = parsed.data;
   if (!previewDigest || hash(data) !== previewDigest) return { ok: false as const, error: "The email changed. Review it again before sending." };
-  if (!process.env.EMAIL_FROM || !process.env.RESEND_API_KEY) return { ok: false as const, error: "Configure EMAIL_FROM and RESEND_API_KEY before sending." };
+  const config = await getEmailConfig();
+  if (!config.emailFrom || !config.resendApiKey) return { ok: false as const, error: "Configure Resend API key and sender before sending." };
   const recent = await prisma.adminEmailMessage.findFirst({ where: { recipient: data.recipient, subject: data.subject, body: data.body, status: { in: ["PENDING", "SENT", "UNCERTAIN"] }, createdAt: { gt: new Date(Date.now() - 10 * 60_000) } } });
   if (recent) return { ok: false as const, error: "This same email was already submitted recently. Check the send history before trying again." };
-  const message = await prisma.adminEmailMessage.create({ data: { ...data, sender: process.env.EMAIL_FROM, status: "PENDING" } });
+  const message = await prisma.adminEmailMessage.create({ data: { ...data, sender: config.emailFrom, status: "PENDING" } });
   const sent = await sendEmailWithResult({ to: data.recipient, subject: data.subject, html: htmlFor(data), idempotencyKey: `admin-email-${hash(data).slice(0, 32)}-${new Date().toISOString().slice(0, 10)}` });
   if (!sent.ok) {
     const uncertain = /unconfirmed/i.test(sent.error);
