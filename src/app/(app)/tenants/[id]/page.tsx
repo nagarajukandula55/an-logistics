@@ -29,6 +29,13 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
   });
   if (!tenant) notFound();
 
+  let connectLink: string | null = null;
+  try {
+    connectLink = await buildTenantTelegramConnectLink(tenant.id);
+  } catch {
+    connectLink = null;
+  }
+
   return (
     <div>
       <PageHeader
@@ -135,13 +142,7 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
             <CardBody>
               <TenantTelegramPanel
                 tenantId={tenant.id}
-                connectLink={(() => {
-                  try {
-                    return buildTenantTelegramConnectLink(tenant.id);
-                  } catch {
-                    return null;
-                  }
-                })()}
+                connectLink={connectLink}
                 groupChatId={tenant.telegramGroupChatId}
                 groupTitle={tenant.telegramGroupTitle}
                 enabled={tenant.telegramEnabled}
