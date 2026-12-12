@@ -3,14 +3,14 @@
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
-import { saveEmailIntegrationAction, saveTelegramIntegrationAction, testResendIntegrationAction, testTelegramIntegrationAction } from "@/lib/actions/admin-integrations";
+import { saveEmailIntegrationAction, saveTelegramIntegrationAction, testResendIntegrationAction, testTelegramIntegrationAction, configureTelegramWebhookAction } from "@/lib/actions/admin-integrations";
 
 type Status = {
   email: { configured: boolean; source: string; sender: string; hasApiKey: boolean; hasReplyTo: boolean };
   telegram: { configured: boolean; source: string; botUsername: string; hasToken: boolean; hasWebhookSecret: boolean; opsGroupChatId: string };
 };
 
-export function IntegrationSettingsPanel({ status }: { status: Status }) {
+export function IntegrationSettingsPanel({ status, webhookUrl }: { status: Status; webhookUrl: string }) {
   const [pending, start] = useTransition();
   const [emailRecipient, setEmailRecipient] = useState("");
   const [message, setMessage] = useState("");
@@ -45,8 +45,9 @@ export function IntegrationSettingsPanel({ status }: { status: Status }) {
         <Field label="Webhook secret" htmlFor="webhookSecret" hint={status.telegram.hasWebhookSecret ? "Already configured. Leave blank to keep it." : "Use a long random value."}><Input id="webhookSecret" name="webhookSecret" type="password" autoComplete="new-password" /></Field>
         <Field label="Operations group chat id" htmlFor="opsGroupChatId"><Input id="opsGroupChatId" name="opsGroupChatId" defaultValue={status.telegram.opsGroupChatId} placeholder="-1001234567890" /></Field>
         <div className="flex items-end gap-2"><label className="text-sm"><input type="checkbox" name="clearBotToken" value="true" /> Clear stored bot token</label><label className="text-sm"><input type="checkbox" name="clearWebhookSecret" value="true" /> Clear webhook secret</label></div>
-        <div className="sm:col-span-2 flex flex-wrap gap-2"><Button type="submit" loading={pending}>Save Telegram settings</Button><Button type="button" variant="secondary" loading={pending} onClick={() => run(() => testTelegramIntegrationAction())}>Send Telegram test</Button></div>
+        <div className="sm:col-span-2 flex flex-wrap gap-2"><Button type="submit" loading={pending}>Save Telegram settings</Button><Button type="button" variant="secondary" loading={pending} onClick={() => run(() => testTelegramIntegrationAction())}>Send Telegram test</Button><Button type="button" variant="secondary" loading={pending} onClick={() => run(() => configureTelegramWebhookAction())}>Set webhook</Button></div>
       </form>
+      <div className="rounded-control border border-border bg-surface-2 p-3 text-xs text-ink-2"><p className="font-medium text-ink">Webhook URL</p><p className="mt-1 break-all font-mono">{webhookUrl}</p><p className="mt-1">Save the bot token and webhook secret, then choose “Set webhook”.</p></div>
       <p className="text-xs text-ink-3">Status: {status.telegram.configured ? "Configured" : "Not configured"} · Source: {status.telegram.source}</p>
     </section>
     {error && <p role="alert" className="text-sm text-danger">{error}</p>}{message && <p role="status" className="text-sm text-success">{message}</p>}
