@@ -281,7 +281,11 @@ export async function deleteTenantAction(_prev: ActionState, formData: FormData)
   if (!tenant) return { ok: false, error: "Tenant not found" };
   if (tenant.type === "INTERNAL" || tenant.type === "MARKETPLACE") return { ok: false, error: "Internal and marketplace tenants cannot be deleted; suspend them instead." };
   if (tenant.courierPartner || Object.values(tenant._count).some((count) => count > 0)) return { ok: false, error: "This tenant has linked records. Suspend it instead of deleting it." };
-  await prisma.tenant.delete({ where: { id: tenantId } });
+  try {
+    await prisma.tenant.delete({ where: { id: tenantId } });
+  } catch {
+    return { ok: false, error: "This tenant has linked records. Suspend it instead of deleting it." };
+  }
   revalidatePath("/tenants");
   return { ok: true };
 }
