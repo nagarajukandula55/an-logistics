@@ -93,7 +93,7 @@ export async function createOrderAction(_prev: CreateOrderState, formData: FormD
       deliveryContactPhone: data.deliveryContactPhone,
       deliveryPincode: data.deliveryPincode || null,
       weightKg: data.weightKg,
-      shipmentDetails: weight ? { lengthCm: data.lengthCm, widthCm: data.widthCm, heightCm: data.heightCm, actualWeightKg: data.weightKg, volumetricWeightKg: weight.volumetricWeightKg, chargeableWeightKg: weight.chargeableWeightKg, volumetricDivisor: weight.divisor } : undefined,
+      shipmentDetails: weight ? { actualWeightKg: data.weightKg, volumetricWeightKg: weight.volumetricWeightKg, chargeableWeightKg: weight.chargeableWeightKg, volumetricDivisor: weight.divisor, ...(data.lengthCm != null ? { lengthCm: data.lengthCm } : {}), ...(data.widthCm != null ? { widthCm: data.widthCm } : {}), ...(data.heightCm != null ? { heightCm: data.heightCm } : {}) } : undefined,
       packageDescription: data.packageDescription || null,
       chargedAmount,
       codAmount: data.codAmount,
