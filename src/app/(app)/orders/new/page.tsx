@@ -21,3 +21,5 @@ export default async function NewOrderPage() {
     </div>
   );
 }
+
+// Deployment marker: keep admin order form and server actions released together.
