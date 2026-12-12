@@ -173,7 +173,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                       <p className="text-ink tabular">₹{order.platformFeeAmount.toFixed(2)}</p>
                     </div>
                   )}
-                  {order.bookingState === "MANUAL_REVIEW" && <ManualBookingPanel orderId={order.id} currentState={order.bookingState} />}
+                  {(order.bookingState === "MANUAL_REVIEW" || order.bookingState === "RECONCILIATION_REQUIRED") && <ManualBookingPanel orderId={order.id} currentState={order.bookingState} />}
                 </div>
               ) : needsDispatch ? (
                 <div className="flex flex-col gap-6">
