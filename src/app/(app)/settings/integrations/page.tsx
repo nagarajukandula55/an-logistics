@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { getIntegrationStatus } from "@/lib/integration-settings";
@@ -11,7 +12,7 @@ export default async function IntegrationsPage() {
   if (session.user.role !== "ADMIN") redirect("/orders");
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader eyebrow="Settings" title="Integrations" description="Configure Resend email and Telegram from the admin portal. Secrets are encrypted before they are stored; environment variables remain a fallback." />
+      <PageHeader eyebrow="Settings" title="Email & Telegram setup" description="Manage provider credentials and connection tests here. Event-by-event Telegram destinations are configured separately under Telegram event routing." actions={<Link href="/settings/telegram-notifications" className="rounded-control border border-border bg-surface px-3.5 py-2 text-sm font-medium text-ink hover:bg-surface-2">Configure event routing →</Link>} />
       <Card><CardHeader><h2 className="h-section">Connection status</h2></CardHeader><CardBody><IntegrationSettingsPanel status={await getIntegrationStatus()} /></CardBody></Card>
     </div>
   );
