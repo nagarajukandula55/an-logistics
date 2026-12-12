@@ -85,7 +85,7 @@ export async function discoverTelegramChatsAction(): Promise<
 > {
   await requireAdmin();
 
-  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const token = (await getTelegramConfig()).botToken;
   if (!token) return { ok: false, error: "TELEGRAM_BOT_TOKEN is not configured on the server" };
 
   try {
