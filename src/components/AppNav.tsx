@@ -18,7 +18,7 @@ const LINKS = [
 const ADMIN_LINKS = [
   { href: "/onboarding", label: "Partner applications", icon: Handshake }, { href: "/documents", label: "Files", icon: Files }, { href: "/quotations", label: "Quotes", icon: FileChartColumn }, { href: "/admin-emails", label: "Customer emails", icon: Send }, { href: "/agreements", label: "Agreements", icon: FileSignature }, { href: "/users", label: "Team", icon: ShieldCheck },
   { href: "/tenants", label: "Connections", icon: Building2 }, { href: "/billing/invoices", label: "Billing", icon: Receipt },
-  { href: "/settings/telegram-notifications", label: "Notifications", icon: Send },
+  { href: "/settings/integrations", label: "Integrations", icon: Send }, { href: "/settings/telegram-notifications", label: "Notifications", icon: Send },
 ];
 
 export function AppNav({ userName, role }: { userName: string; role: string }) {
