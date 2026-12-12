@@ -6,6 +6,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusControls } from "./StatusControls";
+import { TenantManagementPanel } from "./TenantManagementPanel";
 import { ApiKeyPanel } from "./ApiKeyPanel";
 import { WebhookPanel } from "./WebhookPanel";
 import { PickupDetailsPanel } from "./PickupDetailsPanel";
@@ -47,6 +48,15 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 flex flex-col gap-6">
+          <Card>
+            <CardHeader>
+              <h2 className="h-section">Tenant details</h2>
+            </CardHeader>
+            <CardBody>
+              <TenantManagementPanel tenant={{ id: tenant.id, name: tenant.name, slug: tenant.slug, type: tenant.type, billingEmail: tenant.billingEmail }} />
+            </CardBody>
+          </Card>
+
           <Card>
             <CardHeader>
               <h2 className="h-section">Overview</h2>
