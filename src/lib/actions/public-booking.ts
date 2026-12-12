@@ -20,6 +20,9 @@ export type PublicQuote = {
   rate: number;
   etaDays: number | undefined;
   providerCourierId: string | undefined;
+  /** Customer-specific payable total, when pricing adds margin and tax. */
+  totalRate?: number;
+  taxAmount?: number;
 };
 
 const serviceabilitySchema = z.object({
