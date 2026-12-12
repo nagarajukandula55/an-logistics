@@ -26,6 +26,7 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
       courierPartner: true,
       apiKeys: { orderBy: { createdAt: "desc" } },
       _count: { select: { orders: true, users: true, vehicles: true, drivers: true } },
+      customers: { select: { id: true, name: true, wallet: { select: { balance: true } } }, take: 1 },
     },
   });
   if (!tenant) notFound();
@@ -53,7 +54,7 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
               <h2 className="h-section">Tenant details</h2>
             </CardHeader>
             <CardBody>
-              <TenantManagementPanel tenant={{ id: tenant.id, name: tenant.name, slug: tenant.slug, type: tenant.type, billingEmail: tenant.billingEmail }} />
+              <TenantManagementPanel tenant={{ id: tenant.id, name: tenant.name, slug: tenant.slug, type: tenant.type, billingEmail: tenant.billingEmail, customer: tenant.customers[0] ? { id: tenant.customers[0].id, name: tenant.customers[0].name, balance: tenant.customers[0].wallet?.balance ?? 0 } : null }} />
             </CardBody>
           </Card>
 
