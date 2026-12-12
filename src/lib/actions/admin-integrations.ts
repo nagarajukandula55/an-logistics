@@ -20,6 +20,7 @@ const emailSchema = z.object({
   emailFrom: z.string().trim().min(3).optional(),
   emailReplyTo: z.string().trim().email().optional().or(z.literal("")),
   clearResendApiKey: z.string().optional(),
+  clearEmailReplyTo: z.string().optional(),
 });
 
 export async function saveEmailIntegrationAction(formData: FormData) {
@@ -28,7 +29,10 @@ export async function saveEmailIntegrationAction(formData: FormData) {
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid email settings" };
   await saveEmailConfig(
     { resendApiKey: parsed.data.resendApiKey, emailFrom: parsed.data.emailFrom, emailReplyTo: parsed.data.emailReplyTo },
-    parsed.data.clearResendApiKey === "true" ? ["resendApiKey"] : [],
+    [
+      ...(parsed.data.clearResendApiKey === "true" ? ["resendApiKey" as const] : []),
+      ...(parsed.data.clearEmailReplyTo === "true" ? ["emailReplyTo" as const] : []),
+    ],
   );
   revalidatePath("/settings/integrations");
   revalidatePath("/admin-emails");
@@ -42,6 +46,7 @@ const telegramSchema = z.object({
   opsGroupChatId: z.string().trim().optional(),
   clearBotToken: z.string().optional(),
   clearWebhookSecret: z.string().optional(),
+  clearOpsGroupChatId: z.string().optional(),
 });
 
 export async function saveTelegramIntegrationAction(formData: FormData) {
@@ -53,6 +58,7 @@ export async function saveTelegramIntegrationAction(formData: FormData) {
     [
       ...(parsed.data.clearBotToken === "true" ? ["botToken" as const] : []),
       ...(parsed.data.clearWebhookSecret === "true" ? ["webhookSecret" as const] : []),
+      ...(parsed.data.clearOpsGroupChatId === "true" ? ["opsGroupChatId" as const] : []),
     ],
   );
   revalidatePath("/settings/integrations");
