@@ -13,6 +13,13 @@ import { requireTenantSession } from "@/lib/tenant";
 
 const STATUSES = Object.values(OrderStatus);
 const PAGE_SIZE = 25;
+function bookingStateLabel(state: string | null) {
+  if (state === "CONFIRMED") return "Confirmed";
+  if (state === "MANUAL_REVIEW") return "Needs booking";
+  if (state === "RECONCILIATION_REQUIRED") return "Review required";
+  if (state === "SUBMITTING") return "Submitting";
+  return "—";
+}
 
 export default async function OrdersPage({
   searchParams,
@@ -120,6 +127,7 @@ export default async function OrdersPage({
                   <th className="px-4 py-3 font-medium">Route</th>
                   <th className="px-4 py-3 font-medium">Driver</th>
                   <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">Booking</th>
                   <th className="px-4 py-3 font-medium">Created</th>
                 </tr>
               </thead>
@@ -145,6 +153,7 @@ export default async function OrdersPage({
                     <td className="px-4 py-3">
                       <Badge tone={orderStatusTone(order.status)}>{orderStatusLabel(order.status)}</Badge>
                     </td>
+                    <td className="px-4 py-3 text-ink-2">{bookingStateLabel(order.bookingState)}</td>
                     <td className="px-4 py-3 text-ink-3 tabular">{format(order.createdAt, "MMM d, HH:mm")}</td>
                   </tr>
                 ))}

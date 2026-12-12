@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
@@ -24,9 +25,6 @@ const EVENT_DESCRIPTIONS: Record<TelegramNotificationEvent, string> = {
   AGENT_ALERT: "A deterministic operations agent found a warning or action requiring review.",
 };
 
-// Internal ops notifications — our own Telegram group(s), one per event
-// type, separate from a Customer's own TelegramLink or a CLIENT tenant's
-// connected group (see tenants/[id] -> Telegram notifications panel).
 export default async function TelegramNotificationsSettingsPage() {
   const session = await auth();
   if (!session?.user) redirect("/login");
@@ -45,16 +43,8 @@ export default async function TelegramNotificationsSettingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        eyebrow="Settings"
-        title="Telegram notifications"
-        description="Route each kind of platform event to its own ops Telegram group. Add the bot to a group, get its chat id, and paste it below — toggle off to pause without losing the setting."
-      />
-      <Card>
-        <CardBody>
-          <TelegramNotificationsPanel rows={rows} />
-        </CardBody>
-      </Card>
+      <PageHeader eyebrow="Settings" title="Telegram event routing" description="Choose which Telegram group receives each platform event. Bot credentials are managed in Email & Telegram setup." actions={<Link href="/settings/integrations" className="rounded-control border border-border bg-surface px-3.5 py-2 text-sm font-medium text-ink hover:bg-surface-2">Manage bot credentials →</Link>} />
+      <Card><CardBody><TelegramNotificationsPanel rows={rows} /></CardBody></Card>
     </div>
   );
 }

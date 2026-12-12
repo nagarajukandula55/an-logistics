@@ -7,6 +7,14 @@ import { Badge, orderStatusTone, enumLabel } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { format } from "date-fns";
 
+function bookingStateLabel(state: string | null) {
+  if (state === "CONFIRMED") return "Courier booking confirmed";
+  if (state === "MANUAL_REVIEW") return "Booking request under review";
+  if (state === "RECONCILIATION_REQUIRED") return "Operations review required — do not resubmit";
+  if (state === "SUBMITTING") return "Sending to courier";
+  return "Booking request received";
+}
+
 export default async function PortalOrdersPage() {
   const { customerId } = await requireCustomerSession();
 
@@ -38,10 +46,10 @@ export default async function PortalOrdersPage() {
               {orders.map((order) => (
                 <li key={order.id} className="p-4 flex items-center justify-between gap-3">
                   <div>
-                    <Link href={`/track/${order.trackingCode}`} className="text-ink font-medium tabular hover:text-accent">
+                    <Link href={`/portal/orders/${order.id}`} className="text-ink font-medium tabular hover:text-accent">
                       {order.trackingCode}
                     </Link>
-                    {order.providerRef && <p className="text-sm">Courier docket: {order.providerRef}</p>}
+                    {order.providerRef && <p className="text-sm">Courier docket: {order.providerRef}</p>}<p className="text-xs text-ink-2">{bookingStateLabel(order.bookingState)}</p>
                     {order.providerLabelUrl && <a href={order.providerLabelUrl} target="_blank" rel="noreferrer" className="text-sm text-accent underline">Open / print courier document</a>}
                     {order.bookingState === "RECONCILIATION_REQUIRED" && <p className="text-sm text-warning">Courier confirmation under review. Do not rebook.</p>}
                     <p className="text-xs text-ink-3">

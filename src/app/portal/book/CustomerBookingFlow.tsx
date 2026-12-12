@@ -92,7 +92,7 @@ export function CustomerBookingFlow() {
                         <p className="text-xs text-ink-3">{q.etaDays ? `${q.etaDays} days` : "ETA unavailable"}</p>
                       </div>
                       <div className="flex items-center gap-3">
-                        <p className="tabular text-ink">₹{q.rate.toFixed(2)}</p>
+                        <div className="text-right"><p className="tabular font-medium text-ink">₹{(q.totalRate ?? q.rate).toFixed(2)}</p><p className="text-[11px] text-ink-3">estimated total incl. GST</p></div>
                         <Button type="button" size="sm" onClick={() => {setBookingKey(crypto.randomUUID());setSelected(q)}}>
                           Select
                         </Button>
@@ -123,7 +123,7 @@ export function CustomerBookingFlow() {
 
           <div className="rounded-control border border-border bg-surface-2 p-3 flex items-center justify-between text-sm mb-1">
             <span className="text-ink">{selected.courierName}</span>
-            <span className="tabular text-ink">₹{selected.rate.toFixed(2)}</span>
+            <span className="text-right"><span className="block tabular font-medium text-ink">₹{(selected.totalRate ?? selected.rate).toFixed(2)}</span><span className="block text-[11px] text-ink-3">estimated total incl. GST</span></span>
           </div>
 
           <Field label="Pickup address" htmlFor="pickupAddress" required>

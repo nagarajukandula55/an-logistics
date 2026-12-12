@@ -10,6 +10,7 @@ import {
   sendRawTelegramMessage, sendTelegramDocument, sendTelegramDocumentBytes,
 } from "@/lib/telegram";
 import { downloadFileFromGoogleDrive } from "@/lib/google-drive";
+import { getTelegramConfig } from "@/lib/integration-settings";
 
 /**
  * Telegram webhook — see .env.example for the setWebhook call that points
@@ -37,7 +38,7 @@ type TelegramUpdate = {
 };
 
 export async function POST(request: Request) {
-  const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
+  const expectedSecret = (await getTelegramConfig()).webhookSecret;
   if (!expectedSecret) {
     console.error("[telegram-webhook] TELEGRAM_WEBHOOK_SECRET not set");
     return NextResponse.json({ error: "Webhook not configured" }, { status: 502 });

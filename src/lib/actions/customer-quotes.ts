@@ -21,7 +21,7 @@ export async function checkCustomerServiceabilityAction(prev: CheckServiceabilit
             const sell = signed?.hasSignedAgreement
                 ? signed.price > 0 ? signed : null
                 : await getSellPrice(tenantId, zone, weight.chargeableWeightKg, customerId, null, q.courierPartnerId);
-            return sell ? { ...q, rate: sell.price } : null;
+            if (!sell || !customer) return null;\n            const marginAmount = customer.accountType === "RESELLER"\n                ? customer.resellerMarginType === "PERCENT"\n                    ? Math.round(sell.price * (customer.resellerMarginValue / 100) * 100) / 100\n                    : Math.round(customer.resellerMarginValue * 100) / 100\n                : 0;\n            const subtotal = Math.round((sell.price + marginAmount) * 100) / 100;\n            const taxRatePercent = Number.isFinite(customer.taxRatePercent) ? Math.max(0, customer.taxRatePercent) : 18;\n            const taxAmount = Math.round(subtotal * (taxRatePercent / 100) * 100) / 100;\n            return { ...q, rate: sell.price, totalRate: Math.round((subtotal + taxAmount) * 100) / 100, taxAmount };
         }));
     if (quotes.length > 0 && quotes.every((q) => q === null))
         return { ok: false, error: "No agreed rate covers this route and weight. Please contact your account manager." };

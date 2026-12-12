@@ -6,6 +6,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
 import { TelegramNotificationEvent } from "@prisma/client";
+import { getTelegramConfig } from "@/lib/integration-settings";
 
 async function requireAdmin() {
   const session = await auth();
@@ -48,7 +49,7 @@ export async function saveTelegramNotificationChannelAction(formData: FormData) 
 export async function testTelegramChatAction(groupChatId: string): Promise<{ ok: boolean; error?: string }> {
   await requireAdmin();
 
-  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const token = (await getTelegramConfig()).botToken;
   if (!token) return { ok: false, error: "TELEGRAM_BOT_TOKEN is not configured on the server" };
   if (!groupChatId.trim()) return { ok: false, error: "Enter a group chat id first" };
 
@@ -84,7 +85,7 @@ export async function discoverTelegramChatsAction(): Promise<
 > {
   await requireAdmin();
 
-  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const token = (await getTelegramConfig()).botToken;
   if (!token) return { ok: false, error: "TELEGRAM_BOT_TOKEN is not configured on the server" };
 
   try {

@@ -328,6 +328,7 @@ enum OrderAssignmentMethod {
 
 model Order {
   bookingKey      String?  @unique
+  externalOrderId String?
   shipmentDetails Json?
   bookingState    String?
   id              String   @id @default(cuid())
@@ -399,6 +400,7 @@ model Order {
   @@index([deliveryPincode])
   @@index([courierPartnerId])
   @@index([tenantId])
+  @@unique([tenantId, externalOrderId])
 }
 
 model OrderStatusEvent {
@@ -1308,4 +1310,13 @@ model AgreementTemplate {
   createdAt DateTime @default(now())
 
   @@unique([name, version])
+}
+
+
+model IntegrationConfig {
+  id            String   @id @default(cuid())
+  key           String   @unique
+  encryptedJson String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }
