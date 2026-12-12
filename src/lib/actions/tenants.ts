@@ -245,3 +245,43 @@ export async function revokeTenantApiKeyAction(formData: FormData) {
   });
   revalidatePath(`/tenants/${parsed.data.tenantId}`);
 }
+
+
+const updateTenantDetailsSchema = z.object({
+  tenantId: z.string().min(1),
+  name: z.string().trim().min(1, "Name is required"),
+  slug: z.string().trim().regex(/^[a-z0-9-]+$/, "Slug may only contain lowercase letters, numbers, and hyphens"),
+  type: z.nativeEnum(TenantType),
+  billingEmail: z.string().email().optional().or(z.literal("")),
+});
+
+export async function updateTenantDetailsAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireAdmin();
+  const parsed = updateTenantDetailsSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
+  const { tenantId, name, slug, type, billingEmail } = parsed.data;
+  try {
+    await prisma.tenant.update({ where: { id: tenantId }, data: { name, slug, type, billingEmail: billingEmail || null } });
+  } catch {
+    return { ok: false, error: "Could not save tenant details. The slug may already be in use." };
+  }
+  revalidatePath("/tenants");
+  revalidatePath(`/tenants/${tenantId}`);
+  return { ok: true };
+}
+
+export async function deleteTenantAction(formData: FormData): Promise<ActionState> {
+  await requireAdmin();
+  const tenantId = String(formData.get("tenantId") ?? "");
+  if (!tenantId) return { ok: false, error: "Missing tenant id" };
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: tenantId },
+    include: { courierPartner: { select: { id: true } }, _count: { select: { orders: true, users: true, apiKeys: true, vehicles: true, drivers: true, warehouses: true, customers: true, invoices: true, settlements: true, sellRateCards: true, sellPricingStrategies: true, courierNelAssignments: true, courierRevenueMonths: true } } },
+  });
+  if (!tenant) return { ok: false, error: "Tenant not found" };
+  if (tenant.type === "INTERNAL" || tenant.type === "MARKETPLACE") return { ok: false, error: "Internal and marketplace tenants cannot be deleted; suspend them instead." };
+  if (tenant.courierPartner || Object.values(tenant._count).some((count) => count > 0)) return { ok: false, error: "This tenant has linked records. Suspend it instead of deleting it." };
+  await prisma.tenant.delete({ where: { id: tenantId } });
+  revalidatePath("/tenants");
+  return { ok: true };
+}
