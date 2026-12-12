@@ -1,0 +1,87 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { auth } from "@/auth";
+import { sendEmailWithResult } from "@/lib/email";
+import { getEmailConfig, getIntegrationStatus, getTelegramConfig, saveEmailConfig, saveTelegramConfig } from "@/lib/integration-settings";
+import { sendRawTelegramMessage } from "@/lib/telegram";
+
+async function requireAdmin() {
+  const session = await auth();
+  if (!session?.user) redirect("/login");
+  if (session.user.role !== "ADMIN") throw new Error("Only administrators can manage integrations");
+  return session;
+}
+
+const emailSchema = z.object({
+  resendApiKey: z.string().trim().optional(),
+  emailFrom: z.string().trim().min(3).optional(),
+  emailReplyTo: z.string().trim().email().optional().or(z.literal("")),
+  clearResendApiKey: z.string().optional(),
+});
+
+export async function saveEmailIntegrationAction(formData: FormData) {
+  await requireAdmin();
+  const parsed = emailSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid email settings" };
+  await saveEmailConfig(
+    { resendApiKey: parsed.data.resendApiKey, emailFrom: parsed.data.emailFrom, emailReplyTo: parsed.data.emailReplyTo },
+    parsed.data.clearResendApiKey === "true" ? ["resendApiKey"] : [],
+  );
+  revalidatePath("/settings/integrations");
+  revalidatePath("/admin-emails");
+  return { ok: true };
+}
+
+const telegramSchema = z.object({
+  botToken: z.string().trim().optional(),
+  botUsername: z.string().trim().regex(/^[A-Za-z0-9_]{3,64}$/).optional(),
+  webhookSecret: z.string().trim().optional(),
+  opsGroupChatId: z.string().trim().optional(),
+  clearBotToken: z.string().optional(),
+  clearWebhookSecret: z.string().optional(),
+});
+
+export async function saveTelegramIntegrationAction(formData: FormData) {
+  await requireAdmin();
+  const parsed = telegramSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid Telegram settings" };
+  await saveTelegramConfig(
+    { botToken: parsed.data.botToken, botUsername: parsed.data.botUsername, webhookSecret: parsed.data.webhookSecret, opsGroupChatId: parsed.data.opsGroupChatId },
+    [
+      ...(parsed.data.clearBotToken === "true" ? ["botToken" as const] : []),
+      ...(parsed.data.clearWebhookSecret === "true" ? ["webhookSecret" as const] : []),
+    ],
+  );
+  revalidatePath("/settings/integrations");
+  revalidatePath("/settings/telegram-notifications");
+  return { ok: true };
+}
+
+export async function testResendIntegrationAction(recipient: string) {
+  await requireAdmin();
+  const email = z.email().safeParse(recipient.trim());
+  if (!email.success) return { ok: false, error: "Enter a valid test recipient email." };
+  const config = await getEmailConfig();
+  if (!config.resendApiKey || !config.emailFrom) return { ok: false, error: "Save a Resend API key and sender first." };
+  return sendEmailWithResult({
+    to: email.data,
+    subject: "AN Logistics email integration test",
+    html: "<p>This is a test message from the AN Logistics admin portal. Your Resend connection is working.</p>",
+    idempotencyKey: `integration-test-email-${Date.now()}`,
+  });
+}
+
+export async function testTelegramIntegrationAction() {
+  await requireAdmin();
+  const config = await getTelegramConfig();
+  if (!config.botToken || !config.opsGroupChatId) return { ok: false, error: "Save the Telegram bot token and an operations group chat id first." };
+  return { ok: await sendRawTelegramMessage(config.opsGroupChatId, "✅ AN Logistics Telegram integration test — the admin portal can send messages.") };
+}
+
+export async function getAdminIntegrationStatusAction() {
+  await requireAdmin();
+  return getIntegrationStatus();
+}
