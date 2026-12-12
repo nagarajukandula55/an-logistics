@@ -29,7 +29,7 @@ function generateTempPassword(): string {
 const createUserSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters"),
   email: z.string().trim().email("Enter a valid email"),
-  role: z.enum(["STAFF", "COLLABORATOR", "DISPATCHER", "DRIVER", "WAREHOUSE"]),
+  role: z.enum(["STAFF", "COLLABORATOR", "DISPATCHER", "DRIVER", "WAREHOUSE", "CUSTOMER"]),
   tenantId: z.string().optional(),
 });
 
@@ -53,16 +53,40 @@ export async function createManagedUserAction(_prev: ActionState, formData: Form
   const targetTenant = await prisma.tenant.findUnique({ where: { id: targetTenantId }, select: { id: true } });
   if (!targetTenant) return { ok: false, error: "Selected tenant was not found" };
 
+  const isDemoCustomer = parsed.data.role === "CUSTOMER";
+  if (isDemoCustomer && (!parsed.data.name.toLowerCase().includes("demo") || !parsed.data.email.toLowerCase().endsWith("@example.invalid"))) {
+    return { ok: false, error: "Customer login provisioning is restricted to clearly marked Demo accounts using @example.invalid." };
+  }
+
   const tempPassword = generateTempPassword();
-  await prisma.user.create({
-    data: {
-      name: parsed.data.name,
-      email: parsed.data.email,
-      role: parsed.data.role,
-      tenantId: targetTenantId,
-      passwordHash: await bcrypt.hash(tempPassword, 10),
-      mustChangePassword: true,
-    },
+  const passwordHash = await bcrypt.hash(tempPassword, 10);
+  await prisma.$transaction(async (tx) => {
+    let customerId: string | undefined;
+    if (isDemoCustomer) {
+      customerId = (await tx.customer.create({
+        data: {
+          name: parsed.data.name,
+          email: parsed.data.email,
+          billingEmail: parsed.data.email,
+          tenantId: targetTenantId,
+          kind: "BUSINESS",
+          accountType: "CLIENT",
+          isActive: true,
+        },
+      })).id;
+    }
+    await tx.user.create({
+      data: {
+        name: parsed.data.name,
+        email: parsed.data.email,
+        role: parsed.data.role,
+        tenantId: targetTenantId,
+        customerId,
+        isBusinessOwner: isDemoCustomer,
+        passwordHash,
+        mustChangePassword: !isDemoCustomer,
+      },
+    });
   });
 
   revalidatePath("/users");
