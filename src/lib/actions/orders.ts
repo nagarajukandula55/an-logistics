@@ -58,20 +58,25 @@ export async function createOrderAction(_prev: CreateOrderState, formData: FormD
   const effectiveTenantId = isStaff && data.tenantId ? data.tenantId : tenantId;
 
   let chargedAmount: number | null = null;
-  const signedRate = data.pickupPincode && data.deliveryPincode && weight
-    ? await getSignedCustomerSellPrice(data.customerId, determineZone(data.pickupPincode, data.deliveryPincode), weight.chargeableWeightKg)
-    : null;
-  if (data.customerId && !await hasSignedCustomerRateAgreement(data.customerId) && await prisma.quotation.findFirst({ where: { customerId: data.customerId, applicationId: null, status: "ACCEPTED" }, select: { id: true } })) {
-    return { ok: false, message: "A signed, current rate agreement is required before creating a shipment for this customer." };
-  }
-  if (await hasSignedCustomerRateAgreement(data.customerId)) {
-    if (!data.pickupPincode || !data.deliveryPincode || !weight) {
-      return { ok: false, message: "Pickup pincode, delivery pincode, and package weight are required for a customer with a signed rate agreement." };
+  // Admin/staff orders are an explicit operational bypass: do not require the
+  // customer's signed agreement or wallet pricing gate. Customer portal
+  // bookings continue to enforce both in customer-booking.ts.
+  if (!isStaff) {
+    const signedRate = data.pickupPincode && data.deliveryPincode && weight
+      ? await getSignedCustomerSellPrice(data.customerId, determineZone(data.pickupPincode, data.deliveryPincode), weight.chargeableWeightKg)
+      : null;
+    if (!await hasSignedCustomerRateAgreement(data.customerId) && await prisma.quotation.findFirst({ where: { customerId: data.customerId, applicationId: null, status: "ACCEPTED" }, select: { id: true } })) {
+      return { ok: false, message: "A signed, current rate agreement is required before creating a shipment for this customer." };
     }
-    if (!signedRate || signedRate.price <= 0) {
-      return { ok: false, message: "The customer's signed rate card has no matching zone and weight slab for this shipment." };
+    if (await hasSignedCustomerRateAgreement(data.customerId)) {
+      if (!data.pickupPincode || !data.deliveryPincode || !weight) {
+        return { ok: false, message: "Pickup pincode, delivery pincode, and package weight are required for a customer with a signed rate agreement." };
+      }
+      if (!signedRate || signedRate.price <= 0) {
+        return { ok: false, message: "The customer's signed rate card has no matching zone and weight slab for this shipment." };
+      }
+      chargedAmount = signedRate.price;
     }
-    chargedAmount = signedRate.price;
   }
 
   const order = await prisma.order.create({
