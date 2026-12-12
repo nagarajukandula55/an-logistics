@@ -270,7 +270,7 @@ export async function updateTenantDetailsAction(_prev: ActionState, formData: Fo
   return { ok: true };
 }
 
-export async function deleteTenantAction(formData: FormData): Promise<ActionState> {
+export async function deleteTenantAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   await requireAdmin();
   const tenantId = String(formData.get("tenantId") ?? "");
   if (!tenantId) return { ok: false, error: "Missing tenant id" };
