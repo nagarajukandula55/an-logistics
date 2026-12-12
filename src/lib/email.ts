@@ -5,6 +5,7 @@
  * isn't set, so local/dev environments don't need it configured.
  */
 import { AN_LOGISTICS_EMAIL_LOGO } from "@/lib/email-logo";
+import { getEmailConfig } from "@/lib/integration-settings";
 
 type EmailAttachment = {
   filename: string;
@@ -24,8 +25,9 @@ type EmailParams = {
 export type EmailSendResult = { ok: true } | { ok: false; error: string };
 
 export async function sendEmailWithResult(params: EmailParams): Promise<EmailSendResult> {
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM;
+  const config = await getEmailConfig();
+  const apiKey = config.resendApiKey;
+  const from = config.emailFrom;
   if (!apiKey || !from) {
     console.error("[email] RESEND_API_KEY/EMAIL_FROM not set — skipped email:", params.subject);
     return { ok: false, error: "Email sending is not configured. Set RESEND_API_KEY and EMAIL_FROM on the server." };
@@ -48,6 +50,7 @@ export async function sendEmailWithResult(params: EmailParams): Promise<EmailSen
         to: params.to,
         subject: params.subject,
         html: params.html,
+        ...(config.emailReplyTo ? { reply_to: config.emailReplyTo } : {}),
         attachments: attachments.map((a) => ({
           filename: a.filename,
           content: a.content.toString("base64"),
