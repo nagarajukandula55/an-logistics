@@ -143,7 +143,7 @@ export async function sendTelegramDocument(chatId: string, documentUrl: string, 
 }
 
 export async function sendTelegramDocumentBytes(chatId: string, bytes: ArrayBuffer, filename: string, mimeType: string, caption?: string): Promise<boolean> {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const token = (await getTelegramConfig()).botToken;
   if (!token) return false;
   try {
     const form = new FormData();
