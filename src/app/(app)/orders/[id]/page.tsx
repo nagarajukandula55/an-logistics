@@ -28,6 +28,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
       tenant: true,
       statusEvents: { orderBy: { createdAt: "desc" } },
       proofOfDelivery: true,
+      managedFiles: { orderBy: { createdAt: "desc" } },
     },
   });
 
@@ -229,6 +230,12 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             </Card>
           )}
 
+          <Card>
+            <CardHeader><h2 className="h-section">Shipment documents</h2></CardHeader>
+            <CardBody>
+              {order.managedFiles.length ? <ul className="flex flex-col gap-2">{order.managedFiles.map((file) => <li key={file.id}><a href={`/api/files/${file.id}`} target="_blank" rel="noreferrer" className="text-sm text-accent underline">{file.originalName}</a><span className="ml-2 text-xs text-ink-3">{file.category.replaceAll("_", " ")}</span></li>)}</ul> : <p className="text-sm text-ink-3">No customer documents uploaded yet.</p>}
+            </CardBody>
+          </Card>
           <Card>
             <CardBody className="text-sm">
               <p className="text-ink-3">Public tracking link</p>
