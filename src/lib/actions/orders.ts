@@ -79,7 +79,9 @@ export async function createOrderAction(_prev: CreateOrderState, formData: FormD
     }
   }
 
-  const order = await prisma.order.create({
+  let order;
+  try {
+    order = await prisma.order.create({
     data: {
       trackingCode: generateTrackingCode(),
       tenantId: effectiveTenantId,
@@ -102,7 +104,11 @@ export async function createOrderAction(_prev: CreateOrderState, formData: FormD
         create: { status: OrderStatus.CREATED, note: "Order created" },
       },
     },
-  });
+    });
+  } catch (error) {
+    console.error("Admin order creation failed", error);
+    return { ok: false, message: error instanceof Error ? error.message : "Could not create order" };
+  }
 
   revalidatePath("/orders");
   redirect(`/orders/${order.id}`);
