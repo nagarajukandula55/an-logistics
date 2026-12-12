@@ -85,3 +85,18 @@ export async function getAdminIntegrationStatusAction() {
   await requireAdmin();
   return getIntegrationStatus();
 }
+
+export async function configureTelegramWebhookAction() {
+  await requireAdmin();
+  const config = await getTelegramConfig();
+  if (!config.botToken || !config.webhookSecret) return { ok: false, error: "Save the Telegram bot token and webhook secret first." };
+  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://logistics.angroup.in").replace(/\/$/, "");
+  const response = await fetch(`https://api.telegram.org/bot${config.botToken}/setWebhook`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url: `${baseUrl}/api/telegram/webhook`, secret_token: config.webhookSecret, allowed_updates: ["message"] }),
+  });
+  const data = (await response.json().catch(() => null)) as { ok?: boolean; description?: string } | null;
+  if (!response.ok || !data?.ok) return { ok: false, error: data?.description ?? `Telegram returned ${response.status}` };
+  return { ok: true };
+}
