@@ -10,7 +10,7 @@ import { calculateVolumetricWeight } from "@/lib/volumetric-weight";
 import { dispatchOrderStatusNotifications } from "@/lib/webhooks";
 
 const bodySchema = z.object({
-  externalOrderId: z.string().optional(),
+  externalOrderId: z.string().trim().min(1).max(120).optional(),
   customerName: z.string().min(1),
   customerPhone: z.string().min(1),
   customerEmail: z.string().email().optional(),
@@ -56,6 +56,16 @@ export async function POST(req: Request) {
   const data = parsed.data;
   const weight = calculateVolumetricWeight({ actualWeightKg: data.weightKg, lengthCm: data.lengthCm, widthCm: data.widthCm, heightCm: data.heightCm });
 
+  if (data.externalOrderId) {
+    const existing = await prisma.order.findFirst({
+      where: { tenantId: auth.tenant.id, externalOrderId: data.externalOrderId },
+      select: { trackingCode: true, status: true, providerRef: true, providerLabelUrl: true, bookingState: true },
+    });
+    if (existing) {
+      return NextResponse.json({ success: true, duplicate: true, data: existing });
+    }
+  }
+
   // Customer has no natural unique key today besides id, so look up by
   // phone within the tenant rather than creating a duplicate row per call.
   const customer =
@@ -67,6 +77,7 @@ export async function POST(req: Request) {
   const order = await prisma.order.create({
     data: {
       trackingCode: generateTrackingCode(),
+      externalOrderId: data.externalOrderId ?? null,
       tenantId: auth.tenant.id,
       customerId: customer.id,
       pickupAddress: data.pickupAddress,
