@@ -38,7 +38,7 @@ export default async function PortalOrdersPage() {
               {orders.map((order) => (
                 <li key={order.id} className="p-4 flex items-center justify-between gap-3">
                   <div>
-                    <Link href={`/track/${order.trackingCode}`} href={`/portal/orders/${order.id}`} className="text-ink font-medium tabular hover:text-accent">
+                    <Link href={`/portal/orders/${order.id}`} className="text-ink font-medium tabular hover:text-accent">
                       {order.trackingCode}
                     </Link>
                     {order.providerRef && <p className="text-sm">Courier docket: {order.providerRef}</p>}
