@@ -1,0 +1,17 @@
+import { auth } from "@/auth";
+import { prisma } from "@/lib/prisma";
+import { canManageClientOperations } from "@/lib/managed-roles";
+
+export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
+  const session = await auth();
+  if (!session?.user?.id) return new Response("Unauthorized", { status: 401 });
+  const user = await prisma.user.findUnique({ where: { id: session.user.id }, include: { tenant: true, customer: { include: { onboardingApplication: true } } } });
+  if (!user?.isActive || user.mustChangePassword) return new Response("Forbidden", { status: 403 });
+  const admin = canManageClientOperations(user.role) && user.tenant?.type === "INTERNAL" && session.user.role === user.role && session.user.tenantId === user.tenantId;
+  const customer = user.role === "CUSTOMER" && user.customerId && user.customerId === session.user.customerId && user.customer?.isActive && user.customer.managedOperations && (!user.customer.onboardingApplication || user.customer.onboardingApplication.status === "ACTIVE");
+  if (!admin && !customer) return new Response("Forbidden", { status: 403 });
+  const { id } = await params;
+  const doc = await prisma.managedShipmentDocument.findFirst({ where: { id, ...(admin ? {} : { shipment: { customerId: user.customerId! } }) } });
+  if (!doc) return new Response("Not found", { status: 404 });
+  return new Response(new Uint8Array(doc.bytes), { headers: { "Content-Type": doc.mimeType, "Content-Disposition": `attachment; filename="${doc.name.replace(/[^a-zA-Z0-9._ -]/g, "_")}"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+}

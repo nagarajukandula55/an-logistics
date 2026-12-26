@@ -1,0 +1,2 @@
+awb,location_code,delivery_location_code,recipient_name,booking_date,weight_kg,length_cm,breadth_cm,height_cm,reference
+TEST123456,VJA-01,VJA-02,Sample Recipient,2026-12-26,2.5,30,20,15,DEMO-001

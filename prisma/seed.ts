@@ -36,8 +36,11 @@ async function seedTenantsAndBackfill() {
 }
 
 async function seedAdmin() {
-  const email = process.env.SEED_ADMIN_USERNAME ?? "admin";
-  const password = process.env.SEED_ADMIN_PASSWORD ?? "ChangeMe123!";
+  const email = process.env.SEED_ADMIN_USERNAME;
+  const password = process.env.SEED_ADMIN_PASSWORD;
+  if (!email || !password || password.length < 12) {
+    throw new Error("Set SEED_ADMIN_USERNAME and SEED_ADMIN_PASSWORD (at least 12 characters) before seeding.");
+  }
 
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) {
@@ -54,15 +57,14 @@ async function seedAdmin() {
       email,
       passwordHash,
       role: UserRole.ADMIN,
+      mustChangePassword: true,
       tenantId: internal?.id,
     },
   });
 
   console.log("Seeded admin user:");
   console.log(`  username: ${email}`);
-  console.log(`  password: ${password}`);
-  console.log("Sign in and change this password immediately — it is a placeholder.");
-  console.log("Set SEED_ADMIN_USERNAME / SEED_ADMIN_PASSWORD env vars to seed a different account.");
+  console.log("Change the temporary password at first sign-in.");
 }
 
 async function seedDemoData() {
@@ -102,6 +104,9 @@ async function seedDtdcReferenceTemplates() {
 }
 
 async function main() {
+  if (!process.env.SEED_ADMIN_USERNAME || !process.env.SEED_ADMIN_PASSWORD || process.env.SEED_ADMIN_PASSWORD.length < 12) {
+    throw new Error("Set SEED_ADMIN_USERNAME and SEED_ADMIN_PASSWORD (at least 12 characters) before seeding.");
+  }
   await seedTenantsAndBackfill();
   await seedAdmin();
   await seedDtdcReferenceTemplates();

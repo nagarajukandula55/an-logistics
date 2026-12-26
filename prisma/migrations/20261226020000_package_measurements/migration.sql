@@ -1,0 +1,11 @@
+-- AlterTable
+ALTER TABLE "ManagedShipment" ADD COLUMN     "breadthCm" DOUBLE PRECISION,
+ADD COLUMN     "heightCm" DOUBLE PRECISION,
+ADD COLUMN     "lengthCm" DOUBLE PRECISION,
+ADD COLUMN     "weightKg" DOUBLE PRECISION;
+
+-- AlterTable
+ALTER TABLE "ManagedBookingRequest" ADD COLUMN     "breadthCm" DOUBLE PRECISION,
+ADD COLUMN     "heightCm" DOUBLE PRECISION,
+ADD COLUMN     "lengthCm" DOUBLE PRECISION,
+ADD COLUMN     "weightKg" DOUBLE PRECISION;

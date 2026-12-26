@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Truck, Package, Users, LogOut, Handshake, ShieldCheck, Building2, Receipt, LayoutDashboard, Tag, FileSignature, Send, PanelLeftClose, PanelLeftOpen, FileChartColumn, Files, Clock3 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { signOutAction } from "@/lib/actions/auth-signout";
+import { canManageClientOperations } from "@/lib/managed-roles";
 
 const LINKS = [
   { href: "/dashboard", label: "Home", icon: LayoutDashboard },
@@ -43,15 +44,17 @@ function NavLinks({ links, collapsed }: { links: typeof LINKS; collapsed: boolea
   })}</nav>;
 }
 
-export function AppNav({ userName, role }: { userName: string; role: string }) {
+export function AppNav({ userName, role, internal }: { userName: string; role: string; internal: boolean }) {
   const [collapsed, setCollapsed] = useState(false);
-  const allLinks = role === "ADMIN" ? [...LINKS, ...ADMIN_LINKS, ...SETTINGS_LINKS] : LINKS;
+  const operationsLinks = internal && canManageClientOperations(role) ? [{ href: "/client-operations", label: "Managed clients", icon: Building2 }] : [];
+  const allLinks = role === "ADMIN" ? [...LINKS, ...operationsLinks, ...ADMIN_LINKS, ...SETTINGS_LINKS] : [...LINKS, ...operationsLinks];
   return <>
     <aside className={cn("hidden shrink-0 border-r border-border bg-surface transition-[width] lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-y-auto lg:py-5", collapsed ? "w-20 px-3" : "w-64 px-4")}>
       <div className={cn("mb-8 flex items-center", collapsed ? "justify-center" : "justify-between")}><Link href="/dashboard" aria-label="AN Logistics dashboard" className="inline-flex rounded-xl bg-white px-3 py-1 shadow-sm"><Image src="/an-group-logistics.png" alt="AN Logistics" width={120} height={76} className={cn("h-12 w-auto object-contain", collapsed && "h-10 w-12 object-cover object-left")} /></Link>{!collapsed && <button type="button" onClick={() => setCollapsed(true)} className="rounded-control p-2 text-ink-3 hover:bg-surface-2" title="Collapse navigation"><PanelLeftClose className="size-4" /></button>}</div>
       {collapsed && <button type="button" onClick={() => setCollapsed(false)} className="mb-4 self-center rounded-control p-2 text-ink-3 hover:bg-surface-2" title="Expand navigation"><PanelLeftOpen className="size-4" /></button>}
       {!collapsed && <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-widest text-ink-3">Operations</p>}
       <NavLinks links={LINKS} collapsed={collapsed} />
+      <NavLinks links={operationsLinks} collapsed={collapsed} />
       {role === "ADMIN" && <>
         {!collapsed && <p className="mb-2 mt-6 px-3 text-[10px] font-semibold uppercase tracking-widest text-ink-3">Administration</p>}
         <NavLinks links={ADMIN_LINKS} collapsed={collapsed} />

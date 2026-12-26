@@ -13,6 +13,17 @@ const credentialsSchema = z.object({
 
 export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
   ...authConfig,
+  callbacks: {
+    ...authConfig.callbacks,
+    async jwt(args) {
+      const token = authConfig.callbacks.jwt(args);
+      if (args.trigger === "update" && typeof token.id === "string") {
+        const user = await prisma.user.findUnique({ where: { id: token.id }, select: { mustChangePassword: true } });
+        token.mustChangePassword = user?.mustChangePassword ?? true;
+      }
+      return token;
+    },
+  },
   adapter: PrismaAdapter(prisma),
   session: { strategy: "jwt" },
   providers: [
