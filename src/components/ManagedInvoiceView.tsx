@@ -13,5 +13,6 @@ export function ManagedInvoiceView({ invoice }: { invoice: ManagedInvoice & { li
     <div className="overflow-x-auto"><table className="w-full text-left"><thead><tr><th>AWB</th><th>Charge kg</th><th>₹ / step</th><th>Step kg</th><th>Tax %</th><th>Amount ₹</th><th>Tax ₹</th></tr></thead><tbody>
       {invoice.lines.map(l => <tr key={l.id} className="border-t"><td>{l.awb}</td><td>{l.chargeableKg}</td><td>{formatPaisa(l.pricePerStepPaisa)}</td><td>{l.stepKg}</td><td>{l.taxBasisPoints / 100}</td><td>{formatPaisa(l.amountPaisa)}</td><td>{formatPaisa(l.taxPaisa)}</td></tr>)}</tbody></table></div>
     <div className="text-right"><p>Subtotal ₹{formatPaisa(invoice.subtotalPaisa)}</p><p>Tax ₹{formatPaisa(invoice.taxPaisa)}</p><strong>Total ₹{formatPaisa(invoice.totalPaisa)}</strong></div>
+    {invoice.lines.filter(l => l.pricingNote).map(l => <p key={l.id} className="text-xs">{l.awb} · {l.pricingNote}</p>)}
   </article>;
 }

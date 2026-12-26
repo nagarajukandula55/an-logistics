@@ -324,6 +324,7 @@ model ManagedInvoice {
 }
 
 model ManagedInvoiceLine {
+  pricingNote String?
   stepKg          Float
   id              String @id @default(cuid())
   invoiceId       String
@@ -1503,6 +1504,9 @@ model IntegrationConfig {
 }
 
 model BizFlowConnection {
+  mlbZoneOverrides Json @default("{}")
+  taxBasisPoints Int?
+  paymentDays Int?
   partnerRef    String @id
   status        String @default("PENDING")
   businessName  String
@@ -1519,6 +1523,11 @@ model BizFlowConnection {
 }
 
 model BizFlowRequest {
+  approvedAmountPaisa Int?
+  approvedTaxBasisPoints Int?
+  approvedChargeableKg Float?
+  quoteNote String?
+  quoteApprovedAt DateTime?
   id            String @id @default(cuid())
   partnerRef    String
   connection    BizFlowConnection @relation(fields: [partnerRef], references: [partnerRef])

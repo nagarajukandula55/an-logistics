@@ -17,7 +17,7 @@ export default async function ClientOperationsPage({ searchParams }: { searchPar
     prisma.customerLocation.findMany({ where: { customerId: customer.id }, orderBy: { code: "asc" } }),
     prisma.managedShipment.findMany({ where: { customerId: customer.id }, select: { id: true, awb: true, status: true, bookedAt: true, location: { select: { code: true } } }, orderBy: { bookedAt: "desc" }, take: 200 }),
     prisma.managedBookingRequest.findMany({ where: { customerId: customer.id }, include: { location: true, deliveryLocation: true, shipment: { select: { awb: true } } }, orderBy: { createdAt: "desc" }, take: 100 }),
-    prisma.customer.findUnique({ where: { id: customer.id }, include: { managedRate: true } }),
+    prisma.customer.findUnique({ where: { id: customer.id }, include: { managedRate: true, bizFlowConnection: true } }),
     isAdmin ? prisma.managedInvoice.findMany({ where: { customerId: customer.id }, include: { lines: true }, orderBy: { createdAt: "desc" }, take: 50 }) : Promise.resolve([]),
     isAdmin ? prisma.managedNotification.findMany({ where: { customerId: customer.id }, orderBy: { createdAt: "desc" }, take: 50 }) : Promise.resolve([]),
   ]) : [[], [], [], null, [], []];
@@ -39,7 +39,7 @@ export default async function ClientOperationsPage({ searchParams }: { searchPar
       <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Share booking documents</h2><ShareDocument customerId={customer.id}/></section>
       <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Correct unbilled package measurements</h2><CorrectMeasurements customerId={customer.id}/></section>
       {isAdmin && billing && <>
-        <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Billing settings and invoice drafts</h2><BillingSetup customerId={customer.id} customer={billing} rate={billing.managedRate}/></section>
+        <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Billing settings and invoice drafts</h2><BillingSetup customerId={customer.id} customer={billing} rate={billing.managedRate} bizFlow={!!billing.bizFlowConnection}/></section>
         <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Invoices</h2>{invoices.map(i => <details key={i.id} className="border-t border-border py-3"><summary className="cursor-pointer">{i.number} · {i.status}</summary><ManagedInvoiceView invoice={i}/><div className="mt-3 flex flex-wrap gap-3">{i.status === "DRAFT" && <><InvoiceAction id={i.id} operation="ISSUE"/><InvoiceAction id={i.id} operation="DELETE"/></>}{i.status === "ISSUED" && <InvoiceAction id={i.id} operation="PAID"/>}</div></details>)}</section>
         <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Notification queue</h2><p className="mb-3 text-sm">The send button processes pending messages across all managed clients.</p><NotificationControls items={notifications}/></section>
       </>}

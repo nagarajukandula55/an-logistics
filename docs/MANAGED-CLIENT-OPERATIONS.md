@@ -55,10 +55,16 @@ For automatic dispatch set `MANAGED_NOTIFICATIONS_ENABLED=true` and `CRON_SECRET
 
 ## My Biz Flow partner service
 
-The optional My Biz Flow connection uses a server-to-server key. It does not connect to DTDC. Each My Biz Flow partner requests activation from Settings → Integrations → AN Logistics. AN Logistics administrators review the request under Managed clients → My Biz Flow partner approvals, set the agreed rate, tax and payment terms, and approve or disable access.
+The optional My Biz Flow connection uses a server-to-server key. It does not connect to DTDC. Each My Biz Flow partner requests activation from Settings → Integrations → AN Logistics. AN Logistics administrators review requests under My Biz Flow partners, set the agreed tax and payment terms, and approve or disable access.
 
 Configure a random secret of at least 32 characters in AN Logistics as `MY_BIZ_FLOW_INTEGRATION_KEY` and the same value in My Biz Flow as `AN_LOGISTICS_INTEGRATION_KEY`. Set My Biz Flow's `AN_LOGISTICS_URL` to the HTTPS origin of the AN Logistics deployment. Store secrets in the hosting environment, never in source control or browser code. Use separate staging and production deployments and keys.
 
 The partner provides legal business name, contact email and phone, billing address, optional GSTIN, and at least one pickup and one delivery location with code, name, address, city and pincode. Location contacts are optional. For each booking, select saved locations, enter weight in kg, length, breadth and height in cm, and describe the shipment. AN operations books with the carrier and imports the AWB, confirms the request and shares documents. The partner sees booking status, tracking, documents, agreed terms and issued invoice summaries.
 
-Apply the Prisma migration to the AN Logistics database before enabling the connection. Verify activation, approval, booking, document isolation, billing and disablement with two test partners in staging. The integration uses polling on page load. It does not automatically charge a wallet or create a DTDC booking. Rates used for invoicing are the customer's configured rates at draft creation.
+South pickup pincodes in Andhra Pradesh, Telangana, Karnataka, Kerala, Tamil Nadu and Puducherry use the MLB South schedule. The same selling cards are shown to each qualifying partner. Other pickup pincodes require an administrator to confirm the correct MLB origin zone. State-based suggestions are starting points only. Check the carrier schedule for special locations.
+
+The cards use the imported DTDC MLB Reverse schedules and the same selling-rate helper as proposals. The helper applies the existing cost adjustment, multiplier and conservative pickup/book allowance. GST is separate. Express uses flat slabs through 500 g and additional 500 g units. Cargo uses the applicable per-kg band, whole-kg rounding and the schedule minimum. The volumetric divisor is 5,000 cm³/kg. Confirm the destination lane and service for each shipment before approving its quote. Exceptional charges require separate commercial handling.
+
+After a booking is confirmed, approve its MLB quote on the partner page. Invoice drafts for these partners require an approved quote and preserve its amount, tax and source. Changed chargeable weights require reapproval. Payment days come from the partner's billing terms. Existing non-My Biz Flow clients retain their configured billing workflow.
+
+Apply the committed Prisma migrations to the AN Logistics database before enabling the connection. Verify activation, approval, booking, document isolation, billing and disablement with two test partners in staging. The integration refreshes on page load. It does not automatically charge a wallet or create a DTDC booking.
