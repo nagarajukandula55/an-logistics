@@ -182,6 +182,7 @@ enum BillingCycle {
 }
 
 model Customer {
+  bizFlowConnection BizFlowConnection?
   managedRate           ManagedRate?
   managedInvoices       ManagedInvoice[]
   managedTelegram       ManagedTelegramLink?
@@ -378,6 +379,7 @@ model ManagedTrackingEvent {
 }
 
 model ManagedBookingRequest {
+  bizFlowRequest BizFlowRequest?
   weightKg    Float?
   lengthCm    Float?
   breadthCm   Float?
@@ -1498,4 +1500,31 @@ model IntegrationConfig {
   encryptedJson String
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+}
+
+model BizFlowConnection {
+  partnerRef    String @id
+  status        String @default("PENDING")
+  businessName  String
+  contactEmail  String
+  contactPhone  String
+  billingAddress String
+  gstin         String?
+  locations     Json
+  customerId    String? @unique
+  customer      Customer? @relation(fields: [customerId], references: [id])
+  requests      BizFlowRequest[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model BizFlowRequest {
+  id            String @id @default(cuid())
+  partnerRef    String
+  connection    BizFlowConnection @relation(fields: [partnerRef], references: [partnerRef])
+  externalRef   String
+  requestId     String @unique
+  request       ManagedBookingRequest @relation(fields: [requestId], references: [id])
+  createdAt     DateTime @default(now())
+  @@unique([partnerRef, externalRef])
 }
