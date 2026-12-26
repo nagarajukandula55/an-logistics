@@ -18,6 +18,7 @@ function load({ send, history }) {
     '@/lib/email': { sendEmailWithResult: send },
     '@/lib/branded-email': { renderBrandedEmail: ({ paragraphs }) => `<img src="cid:an-logistics-logo">${paragraphs.join('|')}` },
     '@/lib/email-logo': { AN_LOGISTICS_EMAIL_LOGO: 'logo' },
+    '@/lib/integration-settings': { getEmailConfig: async () => ({ emailFrom: 'noreply@angroup.in', resendApiKey: 'fake' }) },
     'next/cache': { revalidatePath() {} },
     zod: require('zod'),
   };

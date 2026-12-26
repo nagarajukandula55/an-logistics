@@ -182,6 +182,14 @@ enum BillingCycle {
 }
 
 model Customer {
+  managedRate           ManagedRate?
+  managedInvoices       ManagedInvoice[]
+  managedTelegram       ManagedTelegramLink?
+  managedNotifications  ManagedNotification[]
+  managedOperations     Boolean             @default(false)
+  locations             CustomerLocation[]
+  managedShipments      ManagedShipment[]
+  bookingRequests       ManagedBookingRequest[]
   onboardingApplication PartnerApplication?
   allowedCouriers       CustomerCourier[]
   id                    String              @id @default(cuid())
@@ -229,6 +237,177 @@ model Customer {
 
   @@index([name])
   @@index([tenantId])
+}
+
+model CustomerLocation {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  code       String
+  name       String
+  address    String
+  city       String
+  pincode    String
+  pickupEnabled   Boolean @default(true)
+  deliveryEnabled Boolean @default(false)
+  contactName     String?
+  contactPhone    String?
+  createdAt  DateTime @default(now())
+  shipments  ManagedShipment[] @relation("ManagedPickupLocation")
+  deliveryShipments ManagedShipment[] @relation("ManagedDeliveryLocation")
+  requests   ManagedBookingRequest[] @relation("ManagedPickupRequest")
+  deliveryRequests ManagedBookingRequest[] @relation("ManagedDeliveryRequest")
+  @@unique([customerId, code])
+}
+
+model ManagedShipment {
+  invoiceLine   ManagedInvoiceLine?
+  weightKg      Float?
+  lengthCm      Float?
+  breadthCm     Float?
+  heightCm      Float?
+  id            String   @id @default(cuid())
+  customerId    String
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  locationId    String
+  location      CustomerLocation @relation("ManagedPickupLocation", fields: [locationId], references: [id])
+  deliveryLocationId String?
+  deliveryLocation CustomerLocation? @relation("ManagedDeliveryLocation", fields: [deliveryLocationId], references: [id])
+  pickupSnapshot Json?
+  deliverySnapshot Json?
+  awb           String
+  reference     String?
+  recipientName String
+  destination   String
+  bookedAt      DateTime
+  status        String @default("BOOKED")
+  statusAt      DateTime?
+  createdAt     DateTime @default(now())
+  events        ManagedTrackingEvent[]
+  documents     ManagedShipmentDocument[]
+  requests      ManagedBookingRequest[]
+  @@unique([customerId, awb])
+  @@index([customerId, locationId])
+}
+
+model ManagedRate {
+  customerId       String @id
+  customer         Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  stepKg           Float
+  divisor          Int
+  pricePerStepPaisa Int
+  taxBasisPoints   Int
+  paymentDays      Int
+  updatedAt        DateTime @updatedAt
+}
+
+model ManagedInvoice {
+  billTo         Json
+  seller         Json
+  paymentDays    Int
+  id             String @id @default(cuid())
+  number         String @unique
+  customerId     String
+  customer       Customer @relation(fields: [customerId], references: [id])
+  status         String @default("DRAFT")
+  subtotalPaisa  Int
+  taxPaisa       Int
+  totalPaisa     Int
+  dueAt          DateTime?
+  issuedAt       DateTime?
+  paidAt         DateTime?
+  paymentRef     String?
+  createdAt      DateTime @default(now())
+  lines          ManagedInvoiceLine[]
+  @@index([customerId, createdAt])
+}
+
+model ManagedInvoiceLine {
+  stepKg          Float
+  id              String @id @default(cuid())
+  invoiceId       String
+  invoice         ManagedInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  shipmentId      String @unique
+  shipment        ManagedShipment @relation(fields: [shipmentId], references: [id])
+  awb             String
+  chargeableKg    Float
+  steps           Int
+  pricePerStepPaisa Int
+  taxBasisPoints  Int
+  amountPaisa     Int
+  taxPaisa        Int
+}
+
+model ManagedTelegramLink {
+  customerId    String @id
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  chatId        String? @unique
+  chatTitle     String?
+  pendingHash   String? @unique
+  pendingKind   String?
+  expiresAt     DateTime?
+  updatedAt     DateTime @updatedAt
+}
+
+model ManagedNotification {
+  claimedAt   DateTime?
+  id          String @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  eventKey    String
+  channel     String
+  audience    String
+  message     String
+  status      String @default("PENDING")
+  attempts    Int @default(0)
+  lastError   String?
+  createdAt   DateTime @default(now())
+  sentAt      DateTime?
+  @@unique([eventKey, channel, audience])
+  @@index([status, createdAt])
+}
+
+model ManagedTrackingEvent {
+  id         String @id @default(cuid())
+  shipmentId String
+  shipment   ManagedShipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  status     String
+  eventAt    DateTime
+  note       String?
+  @@unique([shipmentId, status, eventAt])
+}
+
+model ManagedBookingRequest {
+  weightKg    Float?
+  lengthCm    Float?
+  breadthCm   Float?
+  heightCm    Float?
+  id          String @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  locationId  String
+  location    CustomerLocation @relation("ManagedPickupRequest", fields: [locationId], references: [id])
+  deliveryLocationId String?
+  deliveryLocation CustomerLocation? @relation("ManagedDeliveryRequest", fields: [deliveryLocationId], references: [id])
+  pickupSnapshot Json?
+  deliverySnapshot Json?
+  details     String
+  status      String @default("REQUESTED")
+  shipmentId  String?
+  shipment    ManagedShipment? @relation(fields: [shipmentId], references: [id])
+  createdAt   DateTime @default(now())
+  @@index([customerId, createdAt])
+}
+
+model ManagedShipmentDocument {
+  id         String @id @default(cuid())
+  shipmentId String
+  shipment   ManagedShipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  name       String
+  mimeType   String
+  bytes      Bytes
+  createdAt  DateTime @default(now())
+  @@index([shipmentId])
 }
 
 // ---------- Fleet ----------

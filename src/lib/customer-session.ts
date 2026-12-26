@@ -17,12 +17,12 @@ export async function requireCustomerSession() {
     redirect("/dashboard");
   }
   const user = await prisma.user.findUnique({ where: { id: session.user.id }, include: { customer: { include: { onboardingApplication: true } } } });
-  if (!user?.isActive || !user.customer?.isActive || (user.customer.onboardingApplication && user.customer.onboardingApplication.status !== "ACTIVE")) redirect("/signup");
+  if (!user?.isActive || user.role !== "CUSTOMER" || user.customerId !== session.user.customerId || user.tenantId !== session.user.tenantId || !user.customer?.isActive || (user.customer.onboardingApplication && user.customer.onboardingApplication.status !== "ACTIVE")) redirect("/signup");
   if (user.mustChangePassword) redirect("/change-password");
   return {
     session,
     customerId: session.user.customerId,
     tenantId: session.user.tenantId,
-    isBusinessOwner: session.user.isBusinessOwner,
+    isBusinessOwner: user.isBusinessOwner,
   };
 }

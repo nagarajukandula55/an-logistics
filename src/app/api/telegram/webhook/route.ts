@@ -11,6 +11,7 @@ import {
 } from "@/lib/telegram";
 import { downloadFileFromGoogleDrive } from "@/lib/google-drive";
 import { getTelegramConfig } from "@/lib/integration-settings";
+import { handleManagedTelegram } from "@/lib/managed-telegram";
 
 /**
  * Telegram webhook — see .env.example for the setWebhook call that points
@@ -55,9 +56,14 @@ export async function POST(request: Request) {
   const chatId = String(message.chat.id);
   const isGroup = message.chat.type === "group" || message.chat.type === "supergroup";
   const text = message.text.trim();
+  if (await handleManagedTelegram(chatId, message.chat.type, message.chat.title, text)) return NextResponse.json({ ok: true });
 
   const startMatch = text.match(/^\/start(?:@\S+)?(?:\s+(\S+))?/);
   if (startMatch) {
+    if (await prisma.managedTelegramLink.findUnique({ where: { chatId } })) {
+      await sendRawTelegramMessage(chatId, "Disconnect this chat from the customer portal before linking another account.");
+      return NextResponse.json({ ok: true });
+    }
     const rawPayload = startMatch[1] ?? "";
 
     const tenantPayload = parseTenantStartPayload(rawPayload);
@@ -81,7 +87,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true });
     }
     const customer = await prisma.customer.findUnique({ where: { id: payload.customerId } });
-    if (!customer) {
+    if (!customer || customer.managedOperations) {
       await sendRawTelegramMessage(chatId, "Account not found — generate a new link from your portal.");
       return NextResponse.json({ ok: true });
     }

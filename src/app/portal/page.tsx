@@ -22,17 +22,17 @@ export default async function PortalOrdersPage() {
     where: { customerId },
     orderBy: { createdAt: "desc" },
     take: 50,
-  }), prisma.customer.findUnique({ where: { id: customerId }, select: { accountType: true, resellerMarginType: true, resellerMarginValue: true } })]);
+  }), prisma.customer.findUnique({ where: { id: customerId }, select: { accountType: true, resellerMarginType: true, resellerMarginValue: true, managedOperations: true } })]);
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         eyebrow="Portal"
         title={customer?.accountType === "RESELLER" ? "Reseller workspace" : "Client workspace"}
-        description={customer?.accountType === "RESELLER" ? `Your customer prices include a ${customer.resellerMarginType === "PERCENT" ? `${customer.resellerMarginValue}%` : `₹${customer.resellerMarginValue.toFixed(2)}`} agreed margin.` : "Book and track shipments using your agreed customer rate card."}
+        description={customer?.managedOperations ? "Open managed shipments to view DTDC updates, documents and booking requests." : customer?.accountType === "RESELLER" ? `Your customer prices include a ${customer.resellerMarginType === "PERCENT" ? `${customer.resellerMarginValue}%` : `₹${customer.resellerMarginValue.toFixed(2)}`} agreed margin.` : "Book and track shipments using your agreed customer rate card."}
         actions={
-          <Link href="/portal/book" className="text-sm text-accent">
-            Book a shipment →
+          <Link href={customer?.managedOperations ? "/portal/managed" : "/portal/book"} className="text-sm text-accent">
+            {customer?.managedOperations ? "Managed shipments →" : "Book a shipment →"}
           </Link>
         }
       />

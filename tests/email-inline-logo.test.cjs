@@ -11,8 +11,8 @@ test('branded mail sends its logo inline while preserving an agreement PDF', asy
   const code = ts.transpileModule(content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   let sent;
   vm.runInNewContext(code, {
-    module: mod, exports: mod.exports, Buffer,
-    require: name => name === '@/lib/email-logo' ? { AN_LOGISTICS_EMAIL_LOGO: Buffer.from('png').toString('base64') } : require(name),
+    module: mod, exports: mod.exports, Buffer, AbortSignal,
+    require: name => name === '@/lib/email-logo' ? { AN_LOGISTICS_EMAIL_LOGO: Buffer.from('png').toString('base64') } : name === '@/lib/integration-settings' ? { getEmailConfig: async () => ({ resendApiKey: 'test', emailFrom: 'sender@example.com' }) } : require(name),
     process: { env: { RESEND_API_KEY: 'test', EMAIL_FROM: 'sender@example.com' } }, console,
     fetch: async (_url, options) => { sent = JSON.parse(options.body); return { ok: true }; },
   });
@@ -29,8 +29,8 @@ test('unverified Resend sender returns an actionable error without suggesting de
   const content = fs.readFileSync(path.join(__dirname, '../src/lib/email.ts'), 'utf8');
   const code = ts.transpileModule(content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   vm.runInNewContext(code, {
-    module: mod, exports: mod.exports, Buffer,
-    require: name => name === '@/lib/email-logo' ? { AN_LOGISTICS_EMAIL_LOGO: '' } : require(name),
+    module: mod, exports: mod.exports, Buffer, AbortSignal,
+    require: name => name === '@/lib/email-logo' ? { AN_LOGISTICS_EMAIL_LOGO: '' } : name === '@/lib/integration-settings' ? { getEmailConfig: async () => ({ resendApiKey: 'test', emailFrom: 'AN Logistics <noreply@angroup.in>' }) } : require(name),
     process: { env: { RESEND_API_KEY: 'test', EMAIL_FROM: 'AN Logistics <noreply@angroup.in>' } },
     console: { error() {} },
     fetch: async () => ({ ok: false, status: 403, text: async () => JSON.stringify({ message: 'The angroup.in domain is not verified.', name: 'validation_error' }) }),

@@ -56,6 +56,11 @@ export async function createOrderAction(_prev: CreateOrderState, formData: FormD
   // Staff (INTERNAL-tenant) users pick which tenant a new order belongs to;
   // a CLIENT-tenant user's orders always go under their own tenant.
   const effectiveTenantId = isStaff && data.tenantId ? data.tenantId : tenantId;
+  const customer = await prisma.customer.findFirst({
+    where: { id: data.customerId, tenantId: effectiveTenantId },
+    select: { id: true },
+  });
+  if (!customer) return { ok: false, message: "Customer not found for the selected tenant." };
 
   let chargedAmount: number | null = null;
   // Admin/staff orders are an explicit operational bypass: do not require the

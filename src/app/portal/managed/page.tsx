@@ -1,0 +1,30 @@
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/prisma";
+import { requireCustomerSession } from "@/lib/customer-session";
+import { RequestBooking } from "@/components/ManagedForms";
+import { LocationSummary } from "@/components/LocationSummary";
+import { PackageSummary } from "@/components/PackageSummary";
+import { TelegramConnection } from "@/components/ManagedLaunchForms";
+import { formatPaisa } from "@/lib/managed-pricing";
+
+export default async function ManagedPortalPage({ searchParams }: { searchParams: Promise<{ awb?: string }> }) {
+  const { customerId } = await requireCustomerSession();
+  const customer = await prisma.customer.findFirst({ where: { id: customerId, managedOperations: true, isActive: true }, include: { locations: { orderBy: { code: "asc" } }, managedTelegram: true } });
+  if (!customer) notFound();
+  const { awb } = await searchParams;
+  const [shipments, requests, invoices] = await Promise.all([
+    prisma.managedShipment.findMany({ where: { customerId, ...(awb?.trim() ? { awb: awb.trim().toUpperCase() } : {}) }, include: { location: true, deliveryLocation: true, events: { orderBy: { eventAt: "desc" }, take: 100 }, documents: { select: { id: true, name: true } } }, orderBy: { bookedAt: "desc" }, take: 100 }),
+    prisma.managedBookingRequest.findMany({ where: { customerId }, include: { location: true, deliveryLocation: true, shipment: { select: { awb: true } } }, orderBy: { createdAt: "desc" }, take: 100 }),
+    prisma.managedInvoice.findMany({ where: { customerId, status: { in: ["ISSUED", "PAID"] } }, orderBy: { createdAt: "desc" }, take: 100 }),
+  ]);
+  return <div className="space-y-6"><header><p className="eyebrow">Customer portal</p><h1 className="h-page">{customer.name} shipments</h1><p className="text-sm text-ink-2">View DTDC updates and documents or request a booking from your operations team.</p></header>
+    <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-3">Telegram notifications</h2><TelegramConnection linked={!!customer.managedTelegram?.chatId}/></section>
+    <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-3">Invoices</h2>{invoices.map(i => <p key={i.id} className="py-2"><a className="text-accent underline" href={`/portal/managed/invoices/${i.id}`}>{i.number}</a> · {i.status} · ₹{formatPaisa(i.totalPaisa)}</p>)}{!invoices.length && <p className="text-sm">No issued invoices.</p>}</section>
+    <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Request a booking</h2>{customer.locations.length ? <RequestBooking locations={customer.locations}/> : <p className="text-sm">Contact operations to add a pickup location.</p>}</section>
+    <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-3">Booking requests</h2>{requests.map(r => <div key={r.id} className="space-y-2 border-t border-border py-3 text-sm"><strong>{r.status}</strong><div className="grid gap-3 sm:grid-cols-2"><LocationSummary label="Pickup" value={r.pickupSnapshot ?? r.location}/><LocationSummary label="Delivery" value={r.deliverySnapshot ?? r.deliveryLocation}/></div><PackageSummary value={r}/><p className="whitespace-pre-wrap">{r.details}</p>{r.shipment && <p className="text-success">DTDC AWB {r.shipment.awb}</p>}</div>)}{!requests.length && <p className="text-sm text-ink-2">No booking requests yet.</p>}</section>
+    <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-3">Shipments</h2><form className="mb-4 flex gap-2" action="/portal/managed"><input name="awb" defaultValue={awb} placeholder="Search exact AWB" className="min-w-0 flex-1 rounded-control border border-border px-3 py-2 text-sm"/><button className="rounded-control border border-border px-3 text-sm">Search</button><a href="/portal/managed" className="self-center text-sm text-accent">Clear</a></form>
+      {!shipments.length && <p className="text-sm text-ink-2">No matching shipments.</p>}
+      {shipments.map(s => <details key={s.id} className="border-t border-border py-3"><summary className="cursor-pointer text-sm font-medium">{s.awb} · {s.status} · {s.location.code}</summary><div className="mt-2 space-y-2 text-sm"><LocationSummary label="Pickup" value={s.pickupSnapshot ?? s.location}/>{(s.deliverySnapshot || s.deliveryLocation) && <LocationSummary label="Delivery" value={s.deliverySnapshot ?? s.deliveryLocation}/>}<PackageSummary value={s}/><p>{s.recipientName} · {s.destination}</p><p>Booked {s.bookedAt.toISOString().slice(0,10)}{s.reference ? ` · ${s.reference}` : ""}</p><p className="font-medium">Tracking history</p>{s.events.map(e => <p key={e.id}>{e.eventAt.toISOString()} · {e.status}{e.note ? ` · ${e.note}` : ""}</p>)}<p className="font-medium">Documents</p>{s.documents.map(d => <p key={d.id}><a href={`/api/managed-documents/${d.id}`} className="text-accent underline">{d.name}</a></p>)}</div></details>)}
+    </section>
+  </div>;
+}

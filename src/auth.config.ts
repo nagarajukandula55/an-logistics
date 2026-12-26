@@ -52,7 +52,7 @@ export const authConfig = {
 
       return true;
     },
-    jwt({ token, user, trigger, session }) {
+    jwt({ token, user }) {
       if (user) {
         token.role = user.role;
         token.id = user.id;
@@ -62,9 +62,6 @@ export const authConfig = {
         token.tenantType = (user as { tenantType?: string | null }).tenantType ?? null;
         token.customerId = (user as { customerId?: string | null }).customerId ?? null;
         token.isBusinessOwner = (user as { isBusinessOwner?: boolean }).isBusinessOwner ?? false;
-      }
-      if (trigger === "update" && session?.user?.mustChangePassword === false) {
-        token.mustChangePassword = false;
       }
       return token;
     },
