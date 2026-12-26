@@ -23,6 +23,7 @@ export default async function ClientOperationsPage({ searchParams }: { searchPar
   ]) : [[], [], [], null, [], []];
   return <div className="mx-auto max-w-6xl space-y-6">
     <header><p className="eyebrow">Operations</p><h1 className="h-page">Managed clients</h1><p className="mt-2 text-sm text-ink-2">Manage existing clients, locations, DTDC spreadsheets and booking requests without the signed-agreement workflow.</p></header>
+    {isAdmin && <Link href="/biz-flow-partners" className="text-accent underline">My Biz Flow partner approvals</Link>}
     {isAdmin && <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Add or enable a client</h2><CreateManagedClient existing={customers.filter(c => !c.managedOperations)}/></section>}
     <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section">Select managed client</h2><div className="mt-3 flex flex-wrap gap-2">{customers.filter(c => c.managedOperations).map(c => <Link key={c.id} href={`/client-operations?customer=${c.id}`} className={`rounded-control border px-3 py-2 text-sm ${c.id === customer?.id ? "border-accent text-accent" : "border-border"}`}>{c.name}</Link>)}</div></section>
     {customer && <>
