@@ -6,22 +6,26 @@ import { Prisma, UserRole } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { GST_STATES, validGstState } from "@/lib/gst-state-codes";
+import { validGstin } from "@/lib/invoice-particulars";
 import { requireOnboardingAdmin } from "@/lib/onboarding";
 import { requireManagedOperations } from "@/lib/managed-access";
 import { requireCustomerSession } from "@/lib/customer-session";
 import { importDate, readManagedImport, mapManagedColumns } from "@/lib/managed-import";
 import { packageMeasurementsSchema } from "@/lib/package-measurements";
 import { queueManagedEvent } from "@/lib/managed-notifications";
+import { bookingMetaSchema, parseBookingMetaForm, parseShipmentContentsForm, insurancePremiumPaisa, isLocationId } from "@/lib/biz-flow-integration";
+import { preparePortalInvite, deliverPortalInvite } from "@/lib/portal-invites";
 
-export type ManagedState = { ok: boolean; message?: string; error?: string; password?: string; count?: number; skipped?: number };
+export type ManagedState = { ok: boolean; message?: string; error?: string; count?: number; skipped?: number };
 const id = z.string().min(1);
 const text = (max: number) => z.string().trim().min(1).max(max);
 const locationCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{1,32}$/);
 const pin = z.string().regex(/^[1-9]\d{5}$/, "Enter a valid six-digit pincode.");
 const optionalText = (max: number) => z.string().trim().max(max).optional().transform(v => v || null);
-function locationSnapshot(location: { code: string; name: string; address: string; city: string; pincode: string; contactName: string | null; contactPhone: string | null }) {
-  const { code, name, address, city, pincode, contactName, contactPhone } = location;
-  return { code, name, address, city, pincode, contactName, contactPhone };
+function locationSnapshot(location: { code: string; name: string; address: string; city: string; state?: string | null; pincode: string; contactName: string | null; contactPhone: string | null }) {
+  const { code, name, address, city, state, pincode, contactName, contactPhone } = location;
+  return { code, name, address, city, state: state ?? null, pincode, contactName, contactPhone };
 }
 function sameAddress(a: unknown, b: unknown) {
   if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
@@ -38,23 +42,75 @@ export async function saveManagedCustomerAction(_: ManagedState, form: FormData)
   const { tenantId } = await requireOnboardingAdmin();
   try {
     const existing = String(form.get("existingId") || "");
+    let invite = null;
     if (existing) {
       const customer = await prisma.customer.findUnique({ where: { id: existing } });
       if (!customer?.tenantId || !customer.isActive) throw new Error("Select an active customer with a tenant.");
-      await prisma.customer.update({ where: { id: existing }, data: { managedOperations: true } });
+      const details = managedBillingOnboarding(form);
+      invite = await prisma.$transaction(async tx => {
+        await tx.customer.update({ where: { id: existing }, data: { ...details, managedOperations: true } });
+        return preparePortalInvite(tx, existing, details.email);
+      });
     } else {
       const name = text(160).parse(form.get("name"));
-      const email = z.string().trim().email().max(254).parse(form.get("email"));
-      await prisma.customer.create({ data: { name, email, tenantId, kind: "BUSINESS", managedOperations: true } });
+      const sourceSystem = String(form.get("sourceSystem") || "DIRECT").trim().toUpperCase();
+      const sourceReference = String(form.get("sourceReference") || "").trim();
+      if (!/^[A-Z0-9_-]{1,40}$/.test(sourceSystem) || sourceSystem === "MY_BIZ_FLOW" ||
+          (sourceSystem === "DIRECT" ? !!sourceReference : !/^[A-Za-z0-9_-]{1,80}$/.test(sourceReference)))
+        throw new Error("Use DIRECT without a reference, or enter a valid external system and reference.");
+      const details = managedBillingOnboarding(form, name);
+      invite = await prisma.$transaction(async tx => {
+        const customer = await tx.customer.create({ data: { name, ...details, tenantId, kind: "BUSINESS", managedOperations: true,
+          sourceSystem, sourceReference: sourceReference || null } });
+        return preparePortalInvite(tx, customer.id, details.email);
+      });
     }
-    refresh(); return { ok: true, message: "Managed client enabled." };
+    const delivery = await deliverPortalInvite(invite);
+    refresh(); return { ok: true, message: `Managed client enabled. Portal invitation · ${delivery}.` };
+  } catch (error) { return failure(error); }
+}
+
+function managedBillingOnboarding(form: FormData, defaultName?: string) {
+  const billingName = defaultName ?? text(160).parse(form.get("billingName"));
+  const email = z.string().trim().email().max(254).parse(form.get("email"));
+  const billingAddress = text(500).parse(form.get("billingAddress"));
+  const billingEmail = z.string().trim().email().max(254).parse(form.get("billingEmail"));
+  const phone = optionalText(30).parse(form.get("phone"));
+  const code = z.string().refine(validGstState).parse(form.get("billingStateCode"));
+  const gstin = String(form.get("gstin") ?? "").trim().toUpperCase();
+  const registration = z.enum(["registered", "unregistered"]).parse(form.get("registrationType"));
+  if ((registration === "registered" && (!validGstin(gstin) || gstin.slice(0, 2) !== code)) || (registration === "unregistered" && gstin))
+    throw new Error("Confirm GST registration and matching state code.");
+  return { billingName, email, phone, billingEmail, billingAddress, billingState: GST_STATES[code], gstin: gstin || null };
+}
+
+export async function updateManagedClientAction(_: ManagedState, form: FormData): Promise<ManagedState> {
+  await requireOnboardingAdmin();
+  try {
+    const customerId = id.parse(form.get("customerId"));
+    const details = managedBillingOnboarding(form);
+    await prisma.$transaction(async tx => {
+      const customer = await tx.customer.findFirst({ where: { id: customerId, managedOperations: true, isActive: true }, include: { bizFlowConnection: true } });
+      if (!customer) throw new Error("Managed client not found.");
+      await tx.customer.update({ where: { id: customerId }, data: details });
+      if (customer.bizFlowConnection) {
+        await tx.bizFlowConnection.update({ where: { partnerRef: customer.bizFlowConnection.partnerRef }, data: {
+          businessName: details.billingName, billingAddress: details.billingAddress,
+          billingStateCode: Object.entries(GST_STATES).find(([, name]) => name === details.billingState)?.[0],
+          gstin: details.gstin, contactEmail: details.email, billingEmail: details.billingEmail, contactPhone: details.phone ?? customer.bizFlowConnection.contactPhone,
+        } });
+      }
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    refresh(); revalidatePath("/biz-flow-partners");
+    return { ok: true, message: "Client details saved. Existing invoices retain their original particulars." };
   } catch (error) { return failure(error); }
 }
 
 export async function saveLocationAction(_: ManagedState, form: FormData): Promise<ManagedState> {
   await requireOnboardingAdmin();
   try {
-    const data = z.object({ customerId: id, code: locationCode, name: text(100), address: text(500), city: text(100), pincode: pin, usage: z.enum(["PICKUP", "DELIVERY", "BOTH"]), contactName: optionalText(100), contactPhone: optionalText(30) }).parse(Object.fromEntries(form));
+    const data = z.object({ customerId: id, code: locationCode, name: text(100), address: text(500), city: text(100), state: optionalText(100), pincode: pin, usage: z.enum(["PICKUP", "DELIVERY", "BOTH"]), contactName: optionalText(100), contactPhone: optionalText(30) }).parse(Object.fromEntries(form));
+    if (isLocationId(data.code)) throw new Error("Use a location code different from the generated location ID.");
     if (!await prisma.customer.findFirst({ where: { id: data.customerId, managedOperations: true, isActive: true } })) throw new Error("Managed client not found.");
     const { usage, ...fields } = data;
     const values = { ...fields, pickupEnabled: usage !== "DELIVERY", deliveryEnabled: usage !== "PICKUP" };
@@ -70,10 +126,43 @@ export async function provisionManagedLoginAction(_: ManagedState, form: FormDat
     const email = z.string().trim().email().transform(v => v.toLowerCase()).parse(form.get("email"));
     const customer = await prisma.customer.findFirst({ where: { id: customerId, managedOperations: true, isActive: true } });
     if (!customer?.tenantId) throw new Error("Managed client with tenant not found.");
-    if (await prisma.user.findUnique({ where: { email } })) throw new Error("A login already exists for this email.");
-    const password = randomBytes(15).toString("base64url");
-    await prisma.user.create({ data: { name: customer.name, email, passwordHash: await bcrypt.hash(password, 12), role: UserRole.CUSTOMER, tenantId: customer.tenantId, customerId, isBusinessOwner: false, mustChangePassword: true } });
-    refresh(); return { ok: true, message: "Login created. Share this temporary password securely; it is shown once.", password };
+    const existing = await prisma.user.findUnique({ where: { email } });
+    const primary = await prisma.user.findUnique({ where: { portalLoginId: customer.logisticsId } });
+    if (existing) {
+      if (existing.customerId !== customerId || existing.role !== "CUSTOMER" || !existing.isActive)
+        throw new Error("This email belongs to a different or inactive login.");
+      if (primary && primary.id !== existing.id) throw new Error("The Logistics ID already has a primary login. Use the email for this additional user.");
+      await prisma.user.update({ where: { id: existing.id }, data: { portalLoginId: customer.logisticsId } });
+      refresh(); return { ok: true, message: `Existing login linked to ${customer.logisticsId}. The password is unchanged.` };
+    }
+    const invite = await prisma.$transaction(async tx => {
+      if (!primary) return preparePortalInvite(tx, customerId, email);
+      const password = randomBytes(18).toString("base64url");
+      const user = await tx.user.create({ data: { name: customer.name, email, passwordHash: await bcrypt.hash(password, 12), role: UserRole.CUSTOMER,
+        tenantId: customer.tenantId, customerId, isBusinessOwner: false, mustChangePassword: true, portalInviteStatus: "PENDING" } });
+      return { userId: user.id, email, login: email, password };
+    });
+    const delivery = await deliverPortalInvite(invite);
+    refresh(); return { ok: true, message: `Portal invitation · ${delivery}.` };
+  } catch (error) { return failure(error); }
+}
+
+export async function resendPortalInviteAction(_: ManagedState, form: FormData): Promise<ManagedState> {
+  await requireOnboardingAdmin();
+  try {
+    const customerId = id.parse(form.get("customerId")), userId = id.parse(form.get("userId"));
+    if (form.get("checked") !== "yes") throw new Error("Check the email provider before resending.");
+    const invite = await prisma.$transaction(async tx => {
+      const user = await tx.user.findFirst({ where: { id: userId, customerId, role: "CUSTOMER", isActive: true, mustChangePassword: true,
+        portalInviteStatus: { in: ["PENDING", "FAILED", "UNCERTAIN", "SENT"] } }, include: { customer: true } });
+      if (!user?.customer?.isActive) throw new Error("An unused portal invitation was not found.");
+      const password = randomBytes(18).toString("base64url");
+      const changed = await tx.user.updateMany({ where: { id: user.id, mustChangePassword: true }, data: { passwordHash: await bcrypt.hash(password, 12), portalInviteStatus: "PENDING", portalInviteSentAt: null } });
+      if (!changed.count) throw new Error("Password was already changed.");
+      return { userId: user.id, email: user.email, login: user.portalLoginId || user.email, password };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    const delivery = await deliverPortalInvite(invite);
+    refresh(); return { ok: true, message: `Replacement invitation · ${delivery}. Previous temporary password is invalid.` };
   } catch (error) { return failure(error); }
 }
 
@@ -97,7 +186,7 @@ async function runImport(form: FormData, commit: boolean): Promise<ManagedState>
     const customer = await prisma.customer.findFirst({ where: { id: customerId, managedOperations: true, isActive: true } });
     if (!customer) throw new Error("Managed client not found.");
     const locations = await prisma.customerLocation.findMany({ where: { customerId } });
-    const locationMap = new Map(locations.map(l => [l.code, l]));
+    const locationMap = new Map(locations.flatMap(l => [[l.code, l] as const, [l.locationId, l] as const]));
     const awbs = [...new Set(rows.map(row => (row.awb || "").trim().toUpperCase()))];
     const shipments = await prisma.managedShipment.findMany({ where: { customerId, awb: { in: awbs } }, select: { id: true, awb: true, locationId: true, deliveryLocationId: true } });
     const shipmentMap = new Map(shipments.map(s => [s.awb, s]));
@@ -134,6 +223,7 @@ async function runImport(form: FormData, commit: boolean): Promise<ManagedState>
     if (!commit) return { ok: true, count: parsed.length, message: `${parsed.length} rows validated. Confirm to import.` };
     let count = 0, skipped = 0;
     await prisma.$transaction(async tx => {
+      const changedTracking = new Map<string, { status: string; eventAt: Date }>();
       for (const row of parsed) {
         if (kind === "bookings" && row.bookedAt) {
           const existing = await tx.managedShipment.findUnique({ where: { customerId_awb: { customerId, awb: row.awb } } });
@@ -146,9 +236,15 @@ async function runImport(form: FormData, commit: boolean): Promise<ManagedState>
           const inserted = await tx.managedTrackingEvent.createMany({ data: [{ shipmentId: shipment.id, status: row.status, eventAt: row.eventAt, note: row.note }], skipDuplicates: true });
           if (!inserted.count) { skipped++; continue; }
           const latest = await tx.managedShipment.updateMany({ where: { id: shipment.id, OR: [{ statusAt: null }, { statusAt: { lt: row.eventAt } }] }, data: { status: row.status, statusAt: row.eventAt } });
-          if (latest.count) await queueManagedEvent(tx, customerId, `tracking:${shipment.id}:${row.status}:${row.eventAt.toISOString()}`, "TRACKING");
+          if (latest.count) changedTracking.set(shipment.id, { status: row.status, eventAt: row.eventAt });
           count++;
         }
+      }
+      if (changedTracking.size === 1) {
+        const [shipmentId, latest] = [...changedTracking.entries()][0];
+        await queueManagedEvent(tx, customerId, `tracking:${shipmentId}:${latest.status}:${latest.eventAt.toISOString()}`, "TRACKING");
+      } else if (changedTracking.size > 1) {
+        await queueManagedEvent(tx, customerId, `tracking-batch:${randomBytes(12).toString("hex")}`, "TRACKING", `Tracking updated for ${changedTracking.size} shipments. Open the portal for details.`);
       }
     }, { timeout: 120000, isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     refresh(); return { ok: true, count, skipped, message: `Imported ${count}; skipped ${skipped} existing records.` };
@@ -172,16 +268,34 @@ export async function requestManagedBookingAction(_: ManagedState, form: FormDat
   try {
     const data = z.object({ locationId: id, deliveryLocationId: id, details: z.string().trim().min(10).max(5000) }).parse(Object.fromEntries(form));
     const measurements = packageMeasurementsSchema.parse(Object.fromEntries(form));
+    if (form.get("restrictedGoodsClear") !== "yes") throw new Error("Confirm the package contains no prohibited goods.");
+    const contents = parseShipmentContentsForm(form), bookingMeta = parseBookingMetaForm(form);
     const [pickup, delivery] = await Promise.all([
       prisma.customerLocation.findFirst({ where: { id: data.locationId, customerId, pickupEnabled: true, customer: { managedOperations: true, isActive: true } } }),
       prisma.customerLocation.findFirst({ where: { id: data.deliveryLocationId, customerId, deliveryEnabled: true, customer: { managedOperations: true, isActive: true } } }),
     ]);
     if (!pickup || !delivery) throw new Error("Choose saved pickup and delivery locations for your account.");
     await prisma.$transaction(async tx => {
-      const request = await tx.managedBookingRequest.create({ data: { customerId, ...data, ...measurements, pickupSnapshot: locationSnapshot(pickup), deliverySnapshot: locationSnapshot(delivery) } });
+      const request = await tx.managedBookingRequest.create({ data: { customerId, ...data, ...measurements, ...contents, bookingMeta, restrictedGoodsClear: true,
+        insurancePremiumPaisa: insurancePremiumPaisa(contents.declaredValuePaisa, contents.insuranceRequired), pickupSnapshot: locationSnapshot(pickup), deliverySnapshot: locationSnapshot(delivery) } });
       await queueManagedEvent(tx, customerId, `request:${request.id}`, "REQUESTED");
     });
     refresh(); return { ok: true, message: "Booking request sent to operations. Your team can share confirmation and documents here." };
+  } catch (error) { return failure(error); }
+}
+
+export async function reviewManagedGoodsAction(_: ManagedState, form: FormData): Promise<ManagedState> {
+  await requireManagedOperations();
+  try {
+    const requestId = id.parse(form.get("requestId"));
+    if (form.get("reviewed") !== "yes") throw new Error("Confirm the contents and carrier restrictions first.");
+    const request = await prisma.managedBookingRequest.findUnique({ where: { id: requestId }, select: { bookingMeta: true } });
+    if (!bookingMetaSchema.safeParse(request?.bookingMeta).success) throw new Error("Complete pickup and delivery contact details before review.");
+    const changed = await prisma.managedBookingRequest.updateMany({ where: { id: requestId, status: "REQUESTED",
+      restrictedGoodsClear: true }, data: { goodsReviewedAt: new Date() } });
+    if (!changed.count) throw new Error("A declared request is required.");
+    refresh(); revalidatePath("/biz-flow-partners");
+    return { ok: true, message: "Contents review recorded." };
   } catch (error) { return failure(error); }
 }
 
@@ -190,8 +304,9 @@ export async function confirmManagedRequestAction(_: ManagedState, form: FormDat
   try {
     const requestId = id.parse(form.get("requestId")), awb = awbSchema.parse(form.get("awb"));
     await prisma.$transaction(async tx => {
-      const request = await tx.managedBookingRequest.findUnique({ where: { id: requestId } });
+      const request = await tx.managedBookingRequest.findUnique({ where: { id: requestId }, include: { bizFlowRequest: true } });
       if (!request || request.status !== "REQUESTED") throw new Error("Open request not found.");
+      if (!request.restrictedGoodsClear || !request.goodsReviewedAt) throw new Error("Confirm the prohibited-goods declaration and review the shipment contents before booking.");
       const shipment = await tx.managedShipment.findUnique({ where: { customerId_awb: { customerId: request.customerId, awb } } });
       if (!shipment || shipment.locationId !== request.locationId) throw new Error("Import an AWB for the same client and location first.");
       if (request.deliveryLocationId && shipment.deliveryLocationId !== request.deliveryLocationId) throw new Error("Import the AWB with the request's delivery location code first.");

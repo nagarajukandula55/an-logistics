@@ -4,7 +4,6 @@ import { prisma } from "@/lib/prisma";
 import { BizFlowAdminForm } from "@/components/BizFlowAdminForm";
 import { activationSchema } from "@/lib/biz-flow-integration";
 import { loadMlbMatrices, mlbPartnerCards, mlbPickupZone } from "@/lib/biz-flow-mlb-pricing";
-import { calculateVolumetricWeight } from "@/lib/volumetric-weight";
 import { BizFlowPricingControls } from "@/components/BizFlowPricingControls";
 export default async function BizFlowPartners() {
   await requireOnboardingAdmin();
@@ -17,23 +16,27 @@ export default async function BizFlowPartners() {
     <Link href="/client-operations" className="text-accent underline">Managed clients</Link>
     {!connections.length && <p>No partner requests yet.</p>}
     {connections.map(c => {
-      const locations = activationSchema.safeParse({ ...c, gstin: c.gstin ?? "", locations: c.locations });
+      const locations = activationSchema.safeParse({ ...c, gstin: c.gstin ?? "", locations: c.status === "ACTIVE" || c.status === "DISABLED" ? c.customer?.locations ?? c.locations : c.locations });
       const pricing = mlbPartnerCards(c.customer?.locations ?? [], c.mlbZoneOverrides, matrices);
+      const legacyRequests = c.requests.filter(r => !r.request.restrictedGoodsClear && !r.request.shipment?.invoiceLine).map(r => r.requestId);
       const quotes = c.requests.flatMap(r => {
         const s = r.request.shipment;
         if (!s || s.invoiceLine || !s.weightKg || !s.lengthCm || !s.breadthCm || !s.heightCm) return [];
-        const snapshot = s.pickupSnapshot as { pincode?: string } | null;
-        const zone = mlbPickupZone(snapshot?.pincode ?? r.request.location.pincode, c.mlbZoneOverrides).zone;
-        const kg = calculateVolumetricWeight({ actualWeightKg: s.weightKg, lengthCm: s.lengthCm, widthCm: s.breadthCm, heightCm: s.heightCm }).chargeableWeightKg;
-        return [{ id: r.requestId, awb: s.awb, zone, kg, approved: !!r.quoteApprovedAt }];
+        const snapshot = s.pickupSnapshot as { pincode?: string; state?: string | null } | null;
+        const zone = mlbPickupZone(snapshot?.pincode ?? r.request.location.pincode, c.mlbZoneOverrides, snapshot?.state ?? r.request.location.state).zone;
+        return [{ id: r.requestId, awb: s.awb, zone, weightKg: s.weightKg, lengthCm: s.lengthCm, breadthCm: s.breadthCm, heightCm: s.heightCm,
+          rto: s.status === "RTO", approved: !!r.quoteApprovedAt && r.approvedInsurancePaisa != null && r.approvedDivisor != null &&
+            (s.status === "RTO" ? !!r.approvedRtoPaisa : !r.approvedRtoPaisa),
+          insurancePaisa: r.request.restrictedGoodsClear ? r.request.insurancePremiumPaisa : null, insuranceRequired: r.request.insuranceRequired }];
       });
       return <section key={c.partnerRef} className="rounded-card border border-border bg-surface p-5">
         <h2 className="h-section">{c.businessName} · {c.status}</h2><p className="text-sm">{c.partnerRef} · {c.contactEmail} · {c.contactPhone}</p>
+        <p className="text-sm">Logistics ID · {c.customer?.logisticsId ?? c.requestedLogisticsId ?? "Pending"}{c.requestedLogisticsId && c.status === "PENDING" && " (requested link, awaiting verification)"}</p>
         <p className="text-sm">Billing address {c.billingAddress} {c.gstin && `· GSTIN ${c.gstin}`}</p>
-        {locations.success && <ul className="mt-3 space-y-1 text-sm">{locations.data.locations.map(l => <li key={l.code}>{l.code} · {l.name} · {l.address}, {l.city} {l.pincode} · {l.pickupEnabled ? "Pickup " : ""}{l.deliveryEnabled ? "Delivery" : ""}</li>)}</ul>}
+        {locations.success && <ul className="mt-3 space-y-1 text-sm">{locations.data.locations.map(l => <li key={l.code}>{c.customer?.locations.find(x => x.code === l.code)?.locationId && `${c.customer.locations.find(x => x.code === l.code)?.locationId} · `}{l.code} · {l.name} · {l.address}, {l.city} {l.pincode} · {l.pickupEnabled ? "Pickup " : ""}{l.deliveryEnabled ? "Delivery" : ""}</li>)}</ul>}
         {c.customerId && <Link className="text-accent underline text-sm" href={`/client-operations?customer=${c.customerId}`}>Manage bookings and documents</Link>}
         <BizFlowAdminForm partnerRef={c.partnerRef} status={c.status}/>
-        {c.status === "ACTIVE" && <BizFlowPricingControls partnerRef={c.partnerRef} locations={pricing.pickups} cards={pricing.cards} requests={quotes} tax={c.taxBasisPoints} days={c.paymentDays}/>}
+        {c.status === "ACTIVE" && <BizFlowPricingControls partnerRef={c.partnerRef} locations={pricing.pickups} cards={pricing.cards} requests={quotes} legacyRequests={legacyRequests} tax={c.taxBasisPoints} days={c.paymentDays}/>}
       </section>;
     })}
   </div>;

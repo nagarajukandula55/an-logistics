@@ -20,6 +20,7 @@ function load(file, mocks) {
 }
 function form(data) { const f = new FormData(); for (const [k, v] of Object.entries(data)) f.append(k, String(v)); return f; }
 const common = {
+  '@/lib/portal-invites': { preparePortalInvite: async () => null, deliverPortalInvite: async () => 'EXISTING' },
   'next/cache': { revalidatePath() {} },
   '@/lib/onboarding': { requireOnboardingAdmin: async () => ({}) },
   '@/lib/marketplace-tenant': { getMarketplaceTenantId: async () => 'market' },

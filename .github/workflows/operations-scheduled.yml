@@ -16,6 +16,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  any-pay-reconciliation:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/15 * * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Reconcile ANy Pay receipts
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          PUBLIC_URL: ${{ vars.MANAGED_PUBLIC_URL }}
+        run: |
+          test -n "$CRON_SECRET" && test -n "$PUBLIC_URL"
+          curl --fail-with-body --silent --show-error --max-time 240 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "${PUBLIC_URL%/}/api/cron/any-pay-reconciliation"
+
   managed-notifications:
     if: vars.MANAGED_NOTIFICATIONS_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '*/15 * * * *')
     runs-on: ubuntu-latest

@@ -9,6 +9,7 @@ function load(prisma) {
   const ref = { exports: {} };
   const code = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/lib/actions/proposal-workflow.ts'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const dependencies = {
+    '@/lib/portal-invites': { preparePortalInvite: async () => null, deliverPortalInvite: async () => 'EXISTING' },
     '@/lib/prisma': { prisma }, '@/lib/onboarding': { requireOnboardingAdmin: async () => ({ session: { user: { email: 'admin@example.com' } } }) },
     '@/lib/marketplace-tenant': { getMarketplaceTenantId: async () => 'marketplace' }, 'next/cache': { revalidatePath() {} },
     bcryptjs: { default: { hash: async () => 'hashed' } }, '@prisma/client': { Prisma: { TransactionIsolationLevel: { Serializable: 'Serializable' } } }, zod: require('zod'),

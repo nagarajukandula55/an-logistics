@@ -45,6 +45,8 @@ export async function changePasswordAction(
   if (!valid) {
     return { error: "Current password is incorrect" };
   }
+  if (Buffer.byteLength(parsed.data.newPassword, "utf8") > 72) return { error: "New password must be at most 72 bytes." };
+  if (await bcrypt.compare(parsed.data.newPassword, user.passwordHash)) return { error: "Choose a different password." };
 
   const passwordHash = await bcrypt.hash(parsed.data.newPassword, 10);
   await prisma.user.update({

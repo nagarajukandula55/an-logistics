@@ -142,3 +142,14 @@ body {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
 }
+
+@media print {
+  body.printing-invoice *:not(.selected-invoice):not(.selected-invoice *):not(:has(.selected-invoice)) { display: none !important; }
+  body.printing-invoice *:has(.selected-invoice) { display: block !important; width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
+  body.printing-invoice * { visibility: hidden !important; }
+  body.printing-invoice .selected-invoice,
+  body.printing-invoice .selected-invoice * { visibility: visible !important; }
+  body.printing-invoice .selected-invoice { position: static; width: 100%; background: white; color: black; }
+  body.printing-invoice .selected-invoice button { display: none !important; }
+  body.printing-invoice .selected-invoice tr { break-inside: avoid; }
+}

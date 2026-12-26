@@ -9,6 +9,10 @@ import { COMPANY_PROFILE } from "@/lib/company-profile";
 import { billingPeriod, priceManagedShipment } from "@/lib/managed-pricing";
 import { queueManagedEvent } from "@/lib/managed-notifications";
 import { calculateVolumetricWeight } from "@/lib/volumetric-weight";
+import { getAccountingInvoiceBusiness, publishAnyPay, syncAnyPay } from "@/lib/any-pay-accounting";
+import { invoiceReviewSchema, sellerInvoiceDetails } from "@/lib/invoice-particulars";
+import { GST_STATES, invoiceFinancialYear, invoiceLocalDate, managedInvoiceNumber, validGstState } from "@/lib/gst-state-codes";
+import { validGstin } from "@/lib/invoice-particulars";
 import type { ManagedState } from "@/lib/actions/managed-operations";
 
 const id = z.string().min(1);
@@ -21,11 +25,13 @@ export async function saveManagedRateAction(_: ManagedState, form: FormData): Pr
   try {
     const d = z.object({
       customerId: id, billingName: z.string().trim().min(1).max(160), billingAddress: z.string().trim().min(1).max(500),
-      gstin: z.string().trim().toUpperCase().regex(/^$|^[0-9A-Z]{15}$/),
+      billingEmail: z.string().trim().email().max(254), billingStateCode: z.string().refine(validGstState),
+      gstin: z.string().trim().toUpperCase().refine(v => !v || validGstin(v)),
       stepKg: z.coerce.number().min(0.01).max(100).multipleOf(0.01), divisor: z.coerce.number().int().min(1).max(1000000),
       priceRupees: z.string().regex(/^\d{1,7}(?:\.\d{1,2})?$/), taxPercent: z.coerce.number().min(0).max(100).multipleOf(0.01),
       paymentDays: z.coerce.number().int().min(0).max(365),
     }).parse(Object.fromEntries(form));
+    if (d.gstin && (!validGstin(d.gstin) || d.gstin.slice(0, 2) !== d.billingStateCode)) throw new Error("GSTIN must be valid and match the billing state code.");
     const customer = await prisma.customer.findFirst({ where: { id: d.customerId, managedOperations: true, isActive: true }, include: { bizFlowConnection: true } });
     if (!customer) throw new Error("Managed client not found.");
     if (customer.bizFlowConnection) throw new Error("My Biz Flow clients use approved MLB shipment quotes.");
@@ -33,7 +39,8 @@ export async function saveManagedRateAction(_: ManagedState, form: FormData): Pr
     if (pricePerStepPaisa > 2147483647) throw new Error("Rate exceeds supported limit.");
     const rate = { stepKg: d.stepKg, divisor: d.divisor, pricePerStepPaisa, taxBasisPoints: Math.round(d.taxPercent * 100), paymentDays: d.paymentDays };
     await prisma.$transaction([
-      prisma.customer.update({ where: { id: d.customerId }, data: { billingName: d.billingName, billingAddress: d.billingAddress, gstin: d.gstin || null } }),
+      prisma.customer.update({ where: { id: d.customerId }, data: { billingName: d.billingName, billingAddress: d.billingAddress,
+        billingEmail: d.billingEmail, billingState: GST_STATES[d.billingStateCode], gstin: d.gstin || null } }),
       prisma.managedRate.upsert({ where: { customerId: d.customerId }, create: { customerId: d.customerId, ...rate }, update: rate }),
     ]);
     refresh(); return { ok: true, message: "Billing settings saved." };
@@ -47,30 +54,48 @@ export async function draftManagedInvoiceAction(_: ManagedState, form: FormData)
     await prisma.$transaction(async tx => {
       const customer = await tx.customer.findFirst({ where: { id: d.customerId, managedOperations: true, isActive: true }, include: { managedRate: true, bizFlowConnection: true } });
       if (!customer || !customer.billingName || !customer.billingAddress) throw new Error("Save billing details first.");
-      const shipments = await tx.managedShipment.findMany({ where: { customerId: d.customerId, status: "DELIVERED", statusAt: { gte: start, lt: end }, invoiceLine: null },
+      const shipments = await tx.managedShipment.findMany({ where: { customerId: d.customerId, status: { in: customer.bizFlowConnection ? ["DELIVERED", "RTO"] : ["DELIVERED"] }, statusAt: { gte: start, lt: end }, invoiceLine: null },
         include: { requests: { include: { bizFlowRequest: true } } } });
       if (!shipments.length) throw new Error("No unbilled delivered shipments in this delivery date range.");
       const rate = customer.managedRate, biz = customer.bizFlowConnection;
       if (biz ? biz.paymentDays == null : !rate) throw new Error("Billing terms are missing.");
       const lines = shipments.map(s => {
-        if (!biz) return { shipmentId: s.id, awb: s.awb, ...priceManagedShipment(s, rate!), stepKg: rate!.stepKg, pricePerStepPaisa: rate!.pricePerStepPaisa, taxBasisPoints: rate!.taxBasisPoints };
+        if (!biz) {
+          const price = priceManagedShipment(s, rate!);
+          const insurancePaisa = s.requests.find(r => !r.bizFlowRequest)?.insurancePremiumPaisa ?? 0;
+          const amountPaisa = price.amountPaisa + insurancePaisa;
+          return { shipmentId: s.id, awb: s.awb, ...price, amountPaisa, insurancePaisa,
+            taxPaisa: Math.round(amountPaisa * rate!.taxBasisPoints / 10000), stepKg: rate!.stepKg,
+            pricePerStepPaisa: rate!.pricePerStepPaisa, taxBasisPoints: rate!.taxBasisPoints };
+        }
         const quote = s.requests.find(r => r.bizFlowRequest?.partnerRef === biz.partnerRef)?.bizFlowRequest;
-        if (!quote || quote.approvedAmountPaisa == null || quote.approvedTaxBasisPoints == null || !quote.approvedChargeableKg || !quote.quoteApprovedAt ||
+        if (!quote || quote.approvedAmountPaisa == null || quote.approvedInsurancePaisa == null || quote.approvedTaxBasisPoints == null || !quote.approvedDivisor || !quote.approvedChargeableKg || !quote.quoteApprovedAt ||
             !s.weightKg || !s.lengthCm || !s.breadthCm || !s.heightCm) throw new Error(`Approve the MLB quote for AWB ${s.awb} first.`);
-        const kg = calculateVolumetricWeight({ actualWeightKg: s.weightKg, lengthCm: s.lengthCm, widthCm: s.breadthCm, heightCm: s.heightCm }).chargeableWeightKg;
+        if ((s.status === "RTO" && !quote.approvedRtoPaisa) || (s.status === "DELIVERED" && quote.approvedRtoPaisa)) throw new Error(`Reapprove the return charge for AWB ${s.awb}.`);
+        const kg = calculateVolumetricWeight({ actualWeightKg: s.weightKg, lengthCm: s.lengthCm, widthCm: s.breadthCm, heightCm: s.heightCm, divisor: quote.approvedDivisor }).chargeableWeightKg;
         if (kg !== quote.approvedChargeableKg) throw new Error(`Measurements changed. Reapprove the quote for AWB ${s.awb}.`);
         return { shipmentId: s.id, awb: s.awb, chargeableKg: kg, steps: 1, stepKg: kg, pricePerStepPaisa: quote.approvedAmountPaisa,
           taxBasisPoints: quote.approvedTaxBasisPoints, amountPaisa: quote.approvedAmountPaisa,
+          insurancePaisa: quote.approvedInsurancePaisa ?? 0,
+          extrasPaisa: quote.approvedExtrasPaisa ?? 0,
           taxPaisa: Math.round(quote.approvedAmountPaisa * quote.approvedTaxBasisPoints / 10000), pricingNote: quote.quoteNote };
       });
       const subtotalPaisa = lines.reduce((a, l) => a + l.amountPaisa, 0), taxPaisa = lines.reduce((a, l) => a + l.taxPaisa, 0);
       if (subtotalPaisa + taxPaisa > 2147483647) throw new Error("Invoice exceeds supported limit.");
       await tx.managedInvoice.create({ data: {
-        number: `MINV-${new Date().getUTCFullYear()}-${randomBytes(6).toString("hex").toUpperCase()}`, customerId: d.customerId,
+        number: `DRAFT-${randomBytes(8).toString("hex").toUpperCase()}`, customerId: d.customerId,
         subtotalPaisa, taxPaisa, totalPaisa: subtotalPaisa + taxPaisa, paymentDays: biz ? biz.paymentDays! : rate!.paymentDays,
-        billTo: { name: customer.billingName, address: customer.billingAddress, gstin: customer.gstin },
-        seller: { name: COMPANY_PROFILE.invoiceName, address: COMPANY_PROFILE.address, gstin: COMPANY_PROFILE.gstin },
-        lines: { create: lines },
+        taxDetails: { billingFrom: d.from, billingTo: d.to, shipmentSnapshots: shipments.map(s => ({
+          awb: s.awb, bookedDate: invoiceLocalDate(s.bookedAt), destination: s.destination,
+        })) },
+        billTo: { name: customer.billingName, address: customer.billingAddress, gstin: customer.gstin, state: customer.billingState, email: customer.billingEmail, phone: customer.phone },
+        seller: { name: "AN Logistics", subtitle: "a unit of AN Group" },
+        lines: { create: lines.map((line, index) => {
+          const snapshot = shipments[index].deliverySnapshot as Record<string, unknown> | null;
+          const deliveryAddress = snapshot && typeof snapshot.address === "string"
+            ? [snapshot.address, snapshot.city, snapshot.state, snapshot.pincode].filter(Boolean).join(", ") : null;
+          return { ...line, deliveryAddress };
+        }) },
       } });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 120000 });
     refresh(); return { ok: true, message: "Draft invoice created. Review before issuing." };
@@ -79,24 +104,99 @@ export async function draftManagedInvoiceAction(_: ManagedState, form: FormData)
 export async function changeManagedInvoiceAction(_: ManagedState, form: FormData): Promise<ManagedState> {
   await requireOnboardingAdmin();
   try {
-    const d = z.object({ invoiceId: id, operation: z.enum(["ISSUE", "PAID", "DELETE"]), paymentRef: z.string().trim().max(120).optional() }).parse(Object.fromEntries(form));
+    const d = z.object({ invoiceId: id, operation: z.enum(["PREPARE", "ISSUE", "VOID", "PAID", "DELETE", "REJECT_CLAIM"]), paymentRef: z.string().trim().max(120).optional() }).parse(Object.fromEntries(form));
+    const business = d.operation === "PREPARE" ? await getAccountingInvoiceBusiness() : null;
+    const accountingSeller = business ? { ...sellerInvoiceDetails(business), email: COMPANY_PROFILE.email, phone: COMPANY_PROFILE.phone,
+      bankDetails: business.invoiceBankDetails ?? null } : null;
     await prisma.$transaction(async tx => {
-      const invoice = await tx.managedInvoice.findUnique({ where: { id: d.invoiceId }, include: { customer: { include: { managedRate: true } } } });
+      const invoice = await tx.managedInvoice.findUnique({ where: { id: d.invoiceId }, include: { customer: { include: { bizFlowConnection: true } } } });
       if (!invoice) throw new Error("Invoice not found.");
+      if (d.operation === "REJECT_CLAIM" && invoice.status === "ISSUED" && invoice.paymentClaimRef) {
+        if (form.get("confirmed") !== "yes") throw new Error("Confirm the reference could not be verified.");
+        await tx.managedInvoice.update({ where: { id: invoice.id }, data: { paymentClaimRef: null, paymentClaimMethod: null, paymentClaimAt: null } });
+        return;
+      }
       if (d.operation === "DELETE" && invoice.status === "DRAFT") { await tx.managedInvoice.delete({ where: { id: invoice.id } }); return; }
-      if (d.operation === "ISSUE" && invoice.status === "DRAFT") {
-        const now = new Date(), days = invoice.paymentDays;
-        const changed = await tx.managedInvoice.updateMany({ where: { id: invoice.id, status: "DRAFT" }, data: { status: "ISSUED", issuedAt: now, dueAt: new Date(now.getTime() + days * 86400000) } });
+      if (d.operation === "VOID" && invoice.status === "REVIEW" && form.get("verified") === "yes") {
+        const lines = await tx.managedInvoiceLine.findMany({ where: { invoiceId: invoice.id } });
+        await tx.managedInvoice.update({ where: { id: invoice.id }, data: { status: "VOID",
+          taxDetails: { ...(invoice.taxDetails as Record<string, unknown>), voidLines: lines } as Prisma.InputJsonValue } });
+        await tx.managedInvoiceLine.deleteMany({ where: { invoiceId: invoice.id } }); return;
+      }
+      if (d.operation === "PREPARE" && invoice.status === "DRAFT") {
+        const review = invoiceReviewSchema.parse(Object.fromEntries(form)), seller = accountingSeller!;
+        const buyer = invoice.billTo as Record<string, unknown>;
+        const billingEmail = z.string().trim().email().max(254).parse(form.get("billingEmail"));
+        if (!buyer.name || !buyer.address || (buyer.gstin && (!validGstin(String(buyer.gstin)) || String(buyer.gstin).slice(0, 2) !== review.billingStateCode)))
+          throw new Error("Buyer billing details or GST state code do not match.");
+        const lines = await tx.managedInvoiceLine.findMany({ where: { invoiceId: invoice.id } });
+        for (const line of lines) {
+          if (line.deliveryAddress) continue;
+          const address = z.string().trim().min(10).max(500).parse(form.get(`delivery:${line.id}`));
+          await tx.managedInvoiceLine.update({ where: { id: line.id }, data: { deliveryAddress: address } });
+        }
+        if (form.get("verified") !== "yes" || form.get("forwardCharge") !== "yes") throw new Error("Confirm invoice particulars and forward-charge treatment.");
+        const preparedAt = new Date();
+        const fy = invoiceFinancialYear(preparedAt);
+        const sequence = await tx.managedInvoiceSequence.upsert({ where: { financialYear: fy },
+          create: { financialYear: fy, lastNumber: 1 }, update: { lastNumber: { increment: 1 } } });
+        const number = managedInvoiceNumber(fy, sequence.lastNumber);
+        await tx.managedInvoice.update({ where: { id: invoice.id }, data: { number, status: "REVIEW", seller,
+          billTo: { ...buyer, email: billingEmail, state: GST_STATES[review.billingStateCode], stateCode: review.billingStateCode } as Prisma.InputJsonValue,
+          taxDetails: { ...(invoice.taxDetails as Record<string, Prisma.InputJsonValue> | null), ...review, eInvoice: "not-required", reverseCharge: false, financialYear: fy, preparedAt: preparedAt.toISOString() } } });
+        return;
+      }
+      if (d.operation === "ISSUE" && invoice.status === "REVIEW") {
+        const details = invoice.taxDetails as Record<string, unknown> | null;
+        if (!details || details.financialYear !== invoiceFinancialYear(new Date()) || form.get("verified") !== "yes")
+          throw new Error("Verify the prepared invoice before issuing. Prepare a new invoice if the financial year changed.");
+        const irn = String(form.get("irn") ?? "").trim().toLowerCase();
+        if (details.eInvoice === "required" && !/^[a-f0-9]{64}$/.test(irn)) throw new Error("Enter the IRN obtained from the e-invoice portal.");
+        if (irn && !/^[a-f0-9]{64}$/.test(irn)) throw new Error("Invalid IRN format.");
+        const file = form.get("signedQr");
+        let signedQr: string | null = null;
+        if (file instanceof File && file.size) {
+          if (file.type !== "image/png" || file.size > 150000) throw new Error("Upload the signed QR as a PNG under 150 KB.");
+          const bytes = Buffer.from(await file.arrayBuffer());
+          if (!bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) throw new Error("Invalid PNG file.");
+          signedQr = `data:image/png;base64,${bytes.toString("base64")}`;
+        }
+        if (details.eInvoice === "required" && !signedQr) throw new Error("Upload the signed QR obtained from the e-invoice portal.");
+        const issuedAt = new Date(String(details.preparedAt)), days = invoice.paymentDays;
+        if (!Number.isFinite(issuedAt.getTime())) throw new Error("Invalid prepared invoice date.");
+        if (invoiceLocalDate(issuedAt) !== invoiceLocalDate(new Date())) throw new Error("Void this reservation and prepare again for today's invoice date.");
+        const changed = await tx.managedInvoice.updateMany({ where: { id: invoice.id, status: "REVIEW" }, data: { status: "ISSUED", issuedAt, dueAt: new Date(issuedAt.getTime() + days * 86400000), taxDetails: { ...details, irn: irn || null, signedQr } as Prisma.InputJsonValue } });
         if (!changed.count) throw new Error("Invoice was already changed.");
         await queueManagedEvent(tx, invoice.customerId, `invoice:${invoice.id}`, "INVOICE"); return;
       }
       if (d.operation === "PAID" && invoice.status === "ISSUED" && d.paymentRef) {
-        const changed = await tx.managedInvoice.updateMany({ where: { id: invoice.id, status: "ISSUED" }, data: { status: "PAID", paidAt: new Date(), paymentRef: d.paymentRef } });
+        if (invoice.accountingSyncStarted) throw new Error("Verify this payment in Accounting and sync ANy Pay instead.");
+        if (invoice.customer.bizFlowConnection && form.get("bankVerified") !== "yes") throw new Error("Verify the full payment in the bank statement first.");
+        const changed = await tx.managedInvoice.updateMany({ where: { id: invoice.id, status: "ISSUED", accountingSyncStarted: false }, data: { status: "PAID", paidAt: new Date(), paymentRef: d.paymentRef } });
         if (!changed.count) throw new Error("Invoice was already changed.");
         return;
       }
       throw new Error("Invalid invoice status or missing payment reference.");
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     refresh(); return { ok: true, message: "Invoice updated." };
+  } catch (error) { return result(error); }
+}
+
+export async function manageAnyPayAction(_: ManagedState, form: FormData): Promise<ManagedState> {
+  await requireOnboardingAdmin();
+  try {
+    const invoiceId = id.parse(form.get("invoiceId"));
+    if (form.get("operation") === "SYNC") {
+      await syncAnyPay(invoiceId);
+    } else {
+      if (form.get("verified") !== "yes") throw new Error("Confirm the seller business.");
+      const started = await prisma.managedInvoice.updateMany({ where: { id: invoiceId, status: "ISSUED", paymentClaimRef: null },
+        data: { accountingSyncStarted: true } });
+      if (!started.count) throw new Error("Invoice is not available for ANy Pay.");
+      const invoice = await prisma.managedInvoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { lines: true } });
+      await publishAnyPay(invoice);
+      await syncAnyPay(invoiceId);
+    }
+    refresh(); return { ok: true, message: "ANy Pay updated." };
   } catch (error) { return result(error); }
 }

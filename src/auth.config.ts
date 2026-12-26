@@ -31,6 +31,7 @@ export const authConfig = {
         // session cookie this callback gates.
         pathname.startsWith("/api/v1") ||
         pathname.startsWith("/api/integrations/my-biz-flow/") ||
+        pathname.startsWith("/api/integrations/partners/") ||
         pathname.startsWith("/api/webhooks") ||
         // Telegram webhook — authenticated by its own secret-token header
         // check (see api/telegram/webhook/route.ts), not the session cookie.

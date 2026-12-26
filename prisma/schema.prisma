@@ -126,6 +126,9 @@ enum SellRateCardAudience {
 }
 
 model User {
+  portalLoginId         String?  @unique
+  portalInviteStatus    String?
+  portalInviteSentAt    DateTime?
   id                    String   @id @default(cuid())
   name                  String
   email                 String   @unique
@@ -183,6 +186,7 @@ enum BillingCycle {
 
 model Customer {
   bizFlowConnection BizFlowConnection?
+  externalRegistrations ExternalPartnerRegistration[]
   managedRate           ManagedRate?
   managedInvoices       ManagedInvoice[]
   managedTelegram       ManagedTelegramLink?
@@ -194,6 +198,10 @@ model Customer {
   onboardingApplication PartnerApplication?
   allowedCouriers       CustomerCourier[]
   id                    String              @id @default(cuid())
+  logisticsId           String              @unique @default(dbgenerated())
+  nextLocationNumber    Int                 @default(0)
+  sourceSystem          String              @default("DIRECT")
+  sourceReference       String?
   name                  String
   billingName           String?
   phone                 String?
@@ -238,9 +246,12 @@ model Customer {
 
   @@index([name])
   @@index([tenantId])
+  @@unique([sourceSystem, sourceReference])
 }
 
 model CustomerLocation {
+  locationId String @unique @default(dbgenerated("''::text"))
+  state      String?
   id         String   @id @default(cuid())
   customerId String
   customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
@@ -303,6 +314,14 @@ model ManagedRate {
 }
 
 model ManagedInvoice {
+  taxDetails Json?
+  accountingSyncStarted Boolean @default(false)
+  accountingCheckedAt DateTime?
+  accountingInvoiceId String? @unique
+  accountingCheckoutUrl String?
+  paymentClaimRef String? @unique
+  paymentClaimMethod String?
+  paymentClaimAt DateTime?
   billTo         Json
   seller         Json
   paymentDays    Int
@@ -323,7 +342,15 @@ model ManagedInvoice {
   @@index([customerId, createdAt])
 }
 
+model ManagedInvoiceSequence {
+  financialYear String @id
+  lastNumber Int
+}
+
 model ManagedInvoiceLine {
+  deliveryAddress String?
+  extrasPaisa Int?
+  insurancePaisa Int?
   pricingNote String?
   stepKg          Float
   id              String @id @default(cuid())
@@ -380,6 +407,13 @@ model ManagedTrackingEvent {
 }
 
 model ManagedBookingRequest {
+  bookingMeta Json?
+  goodsReviewedAt DateTime?
+  restrictedGoodsClear Boolean?
+  packedItems Json?
+  declaredValuePaisa Int?
+  insuranceRequired Boolean?
+  insurancePremiumPaisa Int?
   bizFlowRequest BizFlowRequest?
   weightKg    Float?
   lengthCm    Float?
@@ -1504,6 +1538,9 @@ model IntegrationConfig {
 }
 
 model BizFlowConnection {
+  requestedLogisticsId String?
+  billingEmail String?
+  billingStateCode String?
   mlbZoneOverrides Json @default("{}")
   taxBasisPoints Int?
   paymentDays Int?
@@ -1522,7 +1559,26 @@ model BizFlowConnection {
   updatedAt     DateTime @updatedAt
 }
 
+model ExternalPartnerRegistration {
+  id                   String   @id @default(cuid())
+  sourceSystem         String
+  externalReference    String
+  requestedLogisticsId String?
+  customerId           String?
+  customer             Customer? @relation(fields: [customerId], references: [id])
+  status               String   @default("PENDING")
+  submittedData        Json
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  @@unique([sourceSystem, externalReference])
+  @@index([customerId])
+}
+
 model BizFlowRequest {
+  approvedRtoPaisa Int?
+  approvedExtrasPaisa Int?
+  approvedDivisor Int?
+  approvedInsurancePaisa Int?
   approvedAmountPaisa Int?
   approvedTaxBasisPoints Int?
   approvedChargeableKg Float?

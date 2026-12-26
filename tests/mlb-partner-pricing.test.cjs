@@ -16,7 +16,8 @@ function load(name, dependencies = {}) {
 }
 const quote = load("mlb-card-quote");
 const pricing = load("biz-flow-mlb-pricing", {
-  "@/lib/pincode-coverage": { getPincodeCoverage: p => ({ "560001": { state: "KARNATAKA" }, "600001": { state: "TAMIL NADU" }, "110001": { state: "DELHI" } })[p] ?? null },
+  "@/lib/pincode-coverage": { getPincodeCoverage: p => ({ "560001": { state: "KARNATAKA" }, "600001": { state: "TAMIL NADU" }, "110001": { state: "DELHI" },
+    "400001": { state: "MAHARASHTRA" }, "700001": { state: "WEST BENGAL" }, "781001": { state: "ASSAM" } })[p] ?? null },
   "@/lib/mlb-safe-rate": load("mlb-safe-rate"),
   "@/lib/mlb-card-quote": quote,
 });
@@ -31,13 +32,21 @@ test("South pickup locations share the MLB South sell card", () => {
   ], {}, matrices);
   assert.equal(cards.pickups[0].zone, "SZ");
   assert.equal(cards.pickups[1].zone, "SZ");
-  assert.equal(cards.pickups[2].zone, null);
+  assert.equal(cards.pickups[2].zone, "NZ");
   assert.equal(cards.pickups[2].suggestedZone, "NZ");
-  assert.equal(cards.cards.length, 1);
+  assert.equal(cards.cards.length, 2);
   assert.equal(cards.cards[0].services.length, 3);
   assert.equal(JSON.stringify(cards).includes("sourceCostPrice"), false);
   assert.equal(pricing.mlbPickupZone("110001", { "110001": "NZ" }).zone, "NZ");
   assert.equal(pricing.mlbPickupZone("560001", { "560001": "NZ" }).zone, "SZ");
+});
+test("state defaults select zonal schedules while special locations require confirmation", () => {
+  assert.equal(pricing.mlbPickupZone("400001", {}).zone, "WZ");
+  assert.equal(pricing.mlbPickupZone("700001", {}).zone, "EZ");
+  assert.equal(pricing.mlbPickupZone("781001", {}).zone, null);
+  assert.equal(pricing.mlbPickupZone("781001", { "781001": "GAU" }).zone, "GAU");
+  assert.equal(pricing.mlbPickupZone("999999", {}).zone, null);
+  assert.equal(pricing.mlbPickupZone("999999", {}, "Maharashtra").zone, "WZ");
 });
 test("Express slabs and additional 500 g are quoted separately", () => {
   const card = { service: "EXPRESS", source: "test", rows: [
@@ -58,4 +67,11 @@ test("cargo applies minimum weight and rounds up to a kilogram", () => {
   assert.equal(quote.quoteMlbCard(card, "METRO", 1).amountPaisa, 5000);
   assert.equal(quote.quoteMlbCard(card, "METRO", 5.1).amountPaisa, 4800);
   assert.throws(() => quote.quoteMlbCard(card, "METRO", 11));
+});
+test("DTDC volumetric divisors follow the selected service", () => {
+  const weight = load("volumetric-weight");
+  assert.equal(weight.dtdcVolumetricDivisor("EXPRESS"), 5000);
+  assert.equal(weight.dtdcVolumetricDivisor("AIR_CARGO"), 5000);
+  assert.equal(weight.dtdcVolumetricDivisor("SURFACE_CARGO"), 4750);
+  assert.equal(weight.calculateVolumetricWeight({ actualWeightKg: 1, lengthCm: 50, widthCm: 20, heightCm: 10, divisor: 4750 }).chargeableWeightKg, 2.105);
 });

@@ -22,7 +22,7 @@ export default async function PortalOrdersPage() {
     where: { customerId },
     orderBy: { createdAt: "desc" },
     take: 50,
-  }), prisma.customer.findUnique({ where: { id: customerId }, select: { accountType: true, resellerMarginType: true, resellerMarginValue: true, managedOperations: true } })]);
+  }), prisma.customer.findUnique({ where: { id: customerId }, select: { logisticsId: true, accountType: true, resellerMarginType: true, resellerMarginValue: true, managedOperations: true } })]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -36,6 +36,7 @@ export default async function PortalOrdersPage() {
           </Link>
         }
       />
+      {customer && <p className="text-sm">Logistics ID · <strong>{customer.logisticsId}</strong></p>}
 
       {orders.length === 0 ? (
         <EmptyState kind="empty" title="No shipments yet" description="Book your first shipment to see it here." />
