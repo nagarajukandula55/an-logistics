@@ -1,5 +1,8 @@
 /** The standard domestic courier divisor: cm³ per kg. */
 export const DEFAULT_VOLUMETRIC_DIVISOR = 5000;
+export function dtdcVolumetricDivisor(service: string) {
+  return service === "SURFACE_CARGO" ? 4750 : 5000;
+}
 
 export type VolumetricWeightInput = {
   actualWeightKg: number;

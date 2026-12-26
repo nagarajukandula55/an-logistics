@@ -1,10 +1,11 @@
 "use client";
 import { useActionState, useState } from "react";
-import { approveBizFlowQuoteAction, manageBizFlowAction, setBizFlowZoneAction } from "@/lib/actions/biz-flow-admin";
+import { approveBizFlowQuoteAction, manageBizFlowAction, saveBizFlowContentsAction, setBizFlowZoneAction } from "@/lib/actions/biz-flow-admin";
 import { quoteMlbCard, type MlbSellService } from "@/lib/mlb-card-quote";
+import { calculateVolumetricWeight, dtdcVolumetricDivisor } from "@/lib/volumetric-weight";
 
 type Zone = { code: string; pincode: string; state: string | null; zone: string | null; suggestedZone: string | null; automaticSouth: boolean };
-type RequestQuote = { id: string; awb: string; zone: string | null; kg: number; approved: boolean };
+type RequestQuote = { id: string; awb: string; zone: string | null; weightKg: number; lengthCm: number; breadthCm: number; heightCm: number; approved: boolean; insurancePaisa: number | null; insuranceRequired: boolean | null; rto: boolean };
 const input = "rounded border border-border bg-surface p-2 text-sm";
 export function BizFlowTerms({ partnerRef, tax, days }: { partnerRef: string; tax: number | null; days: number | null }) {
   const [s, action, pending] = useActionState(manageBizFlowAction, { ok: false });
@@ -31,29 +32,57 @@ function ZoneForm({ partnerRef, location }: { partnerRef: string; location: Zone
 function QuoteForm({ partnerRef, request, cards }: { partnerRef: string; request: RequestQuote; cards: { zone: string; services: MlbSellService[] }[] }) {
   const [s, action, pending] = useActionState(approveBizFlowQuoteAction, { ok: false });
   const [service, setService] = useState("EXPRESS"), [lane, setLane] = useState("");
+  const [extra, setExtra] = useState("0");
   const card = cards.find(c => c.zone === request.zone)?.services.find(c => c.service === service);
   const lanes = [...new Set(card?.rows.map(r => r.lane) ?? [])];
+  const kg = calculateVolumetricWeight({ actualWeightKg: request.weightKg, lengthCm: request.lengthCm, widthCm: request.breadthCm,
+    heightCm: request.heightCm, divisor: dtdcVolumetricDivisor(service) }).chargeableWeightKg;
   let price: number | null = null;
-  try { if (lane) price = quoteMlbCard(card, lane, request.kg).amountPaisa; } catch {}
+  try { if (lane) price = quoteMlbCard(card, lane, kg).amountPaisa; } catch {}
   return <form action={action} className="mt-3 space-y-2 border-t border-border pt-3 text-sm">
     <input type="hidden" name="partnerRef" value={partnerRef}/><input type="hidden" name="requestId" value={request.id}/>
-    <strong>{request.awb} · {request.kg} kg · {request.zone ?? "Zone pending"} {request.approved && "· Quote approved"}</strong>
+    <strong>{request.awb} · {kg} chargeable kg · {request.zone ?? "Zone pending"} {request.approved && "· Quote approved"}</strong>
     {request.zone && <><div className="flex flex-wrap gap-2">
       <select className={input} name="service" value={service} onChange={e => { setService(e.target.value); setLane(""); }}>
         {["EXPRESS","AIR_CARGO","SURFACE_CARGO"].map(v => <option key={v}>{v}</option>)}</select>
       <select className={input} name="lane" value={lane} onChange={e => setLane(e.target.value)} required><option value="">Select destination lane</option>{lanes.map(v => <option key={v}>{v}</option>)}</select>
-    </div><p>{price == null ? "Select an applicable lane." : `₹${(price / 100).toFixed(2)} before tax`}</p>
+    </div><p>{price == null ? "Select an applicable lane." : `Freight ₹${(price / 100).toFixed(2)} · Insurance ₹${((request.insurancePaisa ?? 0) / 100).toFixed(2)} · Total ₹${((price + (request.insurancePaisa ?? 0)) / 100).toFixed(2)} before tax`}</p>
+    <label className="block">Agreed additional charges ₹ <input className={input} name="extraRupees" type="number" min="0" max="999999" step="0.01" value={extra} onChange={e => setExtra(e.target.value)} required/></label>
+    {Number(extra) > 0 && <><label className="block">Charge reason <input className={input} name="extraReason" maxLength={300} required/></label>
+      <label className="block"><input type="checkbox" name="extrasAgreed" value="yes" required/> Partner agreed to the additional charge</label></>}
+    {Number(extra) <= 0 && <input type="hidden" name="extraReason" value=""/>}
+    {price != null && (Number(extra) > 0 || request.rto) && <p>Total including {request.rto ? "return freight and " : ""}extras ₹{(price / 100 + (request.rto ? price / 100 : 0) + (request.insurancePaisa ?? 0) / 100 + Number(extra)).toFixed(2)} before tax</p>}
     <label><input type="checkbox" name="verified" value="yes" required/> I verified serviceability and destination lane</label>
-    <button className={input} disabled={pending || price == null}>Approve MLB quote</button></>}
+    {request.insuranceRequired && <label className="block"><input type="checkbox" name="insuranceConfirmed" value="yes" required/> Insurance arrangement and terms confirmed</label>}
+    {request.rto && <label className="block"><input type="checkbox" name="rtoAgreed" value="yes" required/> Partner agreed to RTO at forwarding freight{price != null && ` ₹${(price / 100).toFixed(2)}`}</label>}
+    <button className={input} disabled={pending || price == null || request.insurancePaisa == null}>Approve MLB quote</button></>}
     {s.message && <p role="status">{s.message}</p>}
   </form>;
 }
-export function BizFlowPricingControls({ partnerRef, locations, requests, cards, tax, days }: {
-  partnerRef: string; locations: Zone[]; requests: RequestQuote[]; cards: { zone: string; services: MlbSellService[] }[]; tax: number | null; days: number | null;
+function LegacyContentsForm({ partnerRef, requestId }: { partnerRef: string; requestId: string }) {
+  const [s, action, pending] = useActionState(saveBizFlowContentsAction, { ok: false });
+  return <form action={action} className="space-y-2 border-t border-border pt-3 text-sm">
+    <input type="hidden" name="partnerRef" value={partnerRef}/><input type="hidden" name="requestId" value={requestId}/>
+    <p>Confirm missing details with the partner before quoting.</p>
+    <label className="block">Packed items, one per line as name | quantity<textarea className={input} name="packedItems" required/></label>
+    <label className="block">Declared value ₹ <input className={input} name="declaredValue" type="number" min="0.01" max="10000000" step="0.01" required/></label>
+    <div className="grid gap-2 sm:grid-cols-2">{[["pickupContactName","Pickup contact"],["pickupContactPhone","Pickup mobile"],["deliveryContactName","Recipient name"],["deliveryContactPhone","Recipient mobile"],["pickupDate","Pickup date"]].map(([name, label]) =>
+      <label key={name}>{label} <input className={input} name={name} type={name === "pickupDate" ? "date" : "text"} required/></label>)}</div>
+    <label>Invoice number (optional) <input className={input} name="invoiceNumber" maxLength={100}/></label>
+    <label>E-way bill (optional) <input className={input} name="ewayBill" pattern="[0-9]{12}" maxLength={12}/></label>
+    <select className={input} name="insuranceRequired" defaultValue="" required><option value="">Insurance required?</option><option value="yes">Yes, 2.5% of value</option><option value="no">No</option></select>
+    <label className="block"><input type="checkbox" name="verified" value="yes" required/> Partner confirmed these details</label>
+    <label className="block"><input type="checkbox" name="restrictedGoodsClear" value="yes" required/> Partner confirmed no prohibited goods</label>
+    <button className={input} disabled={pending}>Save details</button>{s.message && <p role="status">{s.message}</p>}
+  </form>;
+}
+export function BizFlowPricingControls({ partnerRef, locations, requests, legacyRequests, cards, tax, days }: {
+  partnerRef: string; locations: Zone[]; requests: RequestQuote[]; legacyRequests: string[]; cards: { zone: string; services: MlbSellService[] }[]; tax: number | null; days: number | null;
 }) {
   return <div className="mt-4 space-y-3"><h3 className="font-semibold">Pickup pricing zones</h3>
     {locations.map(l => <ZoneForm key={l.code} partnerRef={partnerRef} location={l}/>)}
     <BizFlowTerms partnerRef={partnerRef} tax={tax} days={days}/>
+    {legacyRequests.map(id => <LegacyContentsForm key={id} partnerRef={partnerRef} requestId={id}/>)}
     <h3 className="font-semibold">Review shipment quotes</h3>
     {requests.map(r => <QuoteForm key={r.id} partnerRef={partnerRef} request={r} cards={cards}/>)}
   </div>;

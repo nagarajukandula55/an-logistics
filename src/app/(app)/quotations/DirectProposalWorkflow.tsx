@@ -18,7 +18,7 @@ function DirectRow({ quote, existingCustomers, couriers }: { quote: DirectQuote;
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [password, setPassword] = useState("");
+  const [delivery, setDelivery] = useState("");
   const [slabs, setSlabs] = useState<DraftSlab[]>([emptySlab()]);
   const [chosenCouriers, setChosenCouriers] = useState<string[]>([]);
   const matches = existingCustomers.filter(c => c.email?.toLowerCase() === quote.email.toLowerCase() && !quote.customerId && !c.isActive);
@@ -61,8 +61,8 @@ function DirectRow({ quote, existingCustomers, couriers }: { quote: DirectQuote;
     </div>}
     {quote.status === "ACCEPTED" && !quote.agreement && <p className="mt-3 text-sm">Final booking rates are saved. Open <a href="/agreements" className="text-accent underline">Agreements</a>, select this customer and the finalized rate card, review the PDF and send it for signature.</p>}
     {quote.agreement && <p className="mt-3 text-sm">Agreement: <a className="text-accent underline" href={`/agreements/${quote.agreement.id}/preview`}>Review agreement and rate schedule</a> · {quote.agreement.status}. {quote.agreement.status !== "SIGNED" && "Continue in Agreements and wait for the signed status."}</p>}
-    {quote.agreement?.status === "SIGNED" && !quote.customerActive && <div className="mt-4 space-y-3"><p className="text-sm">Allocate couriers, then activate the customer login. The temporary password is shown once below.</p><div className="flex flex-wrap gap-3">{couriers.map(c => <label key={c.id} className="text-sm"><input type="checkbox" checked={chosenCouriers.includes(c.id)} onChange={e => setChosenCouriers(prev => e.target.checked ? [...prev, c.id] : prev.filter(x => x !== c.id))} /> {c.name}</label>)}</div><Button type="button" disabled={!chosenCouriers.length || pending} loading={pending} onClick={() => { setError(""); start(async () => { try { const result = await activateDirectProposalCustomerAction(quote.id, chosenCouriers); if (!result.ok) { setError(result.error); return; } setPassword(result.password); router.refresh(); } catch (e) { setError(e instanceof Error ? e.message : "Activation failed"); } }); }}>Activate login</Button></div>}
-    {password && <p role="status" className="mt-3 break-all text-sm text-success">Share securely with {quote.email}: temporary password {password}. Password change is required at first login.</p>}
+    {quote.agreement?.status === "SIGNED" && !quote.customerActive && <div className="mt-4 space-y-3"><p className="text-sm">Allocate couriers, then activate the customer login. The temporary password will be emailed.</p><div className="flex flex-wrap gap-3">{couriers.map(c => <label key={c.id} className="text-sm"><input type="checkbox" checked={chosenCouriers.includes(c.id)} onChange={e => setChosenCouriers(prev => e.target.checked ? [...prev, c.id] : prev.filter(x => x !== c.id))} /> {c.name}</label>)}</div><Button type="button" disabled={!chosenCouriers.length || pending} loading={pending} onClick={() => { setError(""); start(async () => { try { const result = await activateDirectProposalCustomerAction(quote.id, chosenCouriers); if (!result.ok) { setError(result.error); return; } setDelivery(result.delivery); router.refresh(); } catch (e) { setError(e instanceof Error ? e.message : "Activation failed"); } }); }}>Activate login</Button></div>}
+    {delivery && <p role="status" className="mt-3 text-sm text-success">Portal invitation · {delivery}. Password change is required at first login.</p>}
     {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}{message && <p role="status" className="mt-3 text-sm text-success">{message}</p>}
   </details>;
 }

@@ -6,6 +6,15 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 function load(prisma, customerId = 'client-a') {
+  const cache = {};
+  function loadLibrary(name) {
+    if (cache[name]) return cache[name].exports;
+    const mod = cache[name] = { exports: {} };
+    const source = fs.readFileSync(path.join(__dirname, '../src/lib', name + '.ts'), 'utf8');
+    const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+    vm.runInNewContext(code, { module: mod, exports: mod.exports, require: n => n.startsWith('./') ? loadLibrary(n.slice(2)) : require(n), Buffer, process, Date });
+    return mod.exports;
+  }
   const module = { exports: {} };
   const source = fs.readFileSync(path.join(__dirname, '../src/lib/actions/managed-operations.ts'), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
@@ -21,24 +30,28 @@ function load(prisma, customerId = 'client-a') {
     '@/lib/onboarding': { requireOnboardingAdmin: async () => ({ tenantId: 'internal' }) },
     '@/lib/managed-access': { requireManagedOperations: async () => ({}) },
     '@/lib/customer-session': { requireCustomerSession: async () => ({ customerId }) },
+    '@/lib/portal-invites': { preparePortalInvite: async () => null, deliverPortalInvite: async () => 'EXISTING' },
     'next/cache': { revalidatePath() {} },
   };
-  vm.runInNewContext(code, { module, exports: module.exports, require: name => mocks[name] ?? require(name), FormData, File, Buffer, Date, console });
+  vm.runInNewContext(code, { module, exports: module.exports, require: name => mocks[name] ?? (name.startsWith('@/lib/') ? loadLibrary(name.slice(6)) : require(name)), FormData, File, Buffer, Date, process, console });
   return module.exports;
 }
 function form(values) { const f = new FormData(); for (const [k,v] of Object.entries(values)) f.set(k,v); return f; }
 const measurements = { weightKg: '2.5', lengthCm: '30', breadthCm: '20', heightCm: '15' };
+const contents = { restrictedGoodsClear: 'yes', packedItems: 'Clothing | 1', declaredValue: '1000', insuranceRequired: 'no',
+  pickupContactName: 'Sender', pickupContactPhone: '9876543210', deliveryContactName: 'Receiver', deliveryContactPhone: '9876543211',
+  pickupDate: '2026-12-27', invoiceNumber: '', ewayBill: '' };
 
 test('booking requests cannot use another customer location', async () => {
   let query, created = false;
   const actions = load({ customerLocation: { findFirst: async q => { query = q; return null; } }, managedBookingRequest: { create: async () => { created = true; } } });
-  const result = await actions.requestManagedBookingAction({}, form({ ...measurements, locationId: 'other-location', deliveryLocationId: 'other-delivery', details: 'Ship one parcel to Delhi' }));
+  const result = await actions.requestManagedBookingAction({}, form({ ...measurements, ...contents, locationId: 'other-location', deliveryLocationId: 'other-delivery', details: 'Ship one parcel to Delhi' }));
   assert.equal(result.ok, false); assert.equal(query.where.customerId, 'client-a'); assert.equal(created, false);
 });
 test('confirmation requires an AWB belonging to the same client and location', async () => {
   let query, updated = false;
   const tx = {
-    managedBookingRequest: { findUnique: async () => ({ id: 'r', customerId: 'client-a', locationId: 'loc-a', status: 'REQUESTED' }), updateMany: async () => { updated = true; return { count: 1 }; } },
+    managedBookingRequest: { findUnique: async () => ({ id: 'r', customerId: 'client-a', locationId: 'loc-a', status: 'REQUESTED', restrictedGoodsClear: true, goodsReviewedAt: new Date() }), updateMany: async () => { updated = true; return { count: 1 }; } },
     managedShipment: { findUnique: async q => { query = q; return { id: 's', locationId: 'loc-b' }; } },
   };
   const actions = load({ $transaction: async fn => fn(tx) });
@@ -59,7 +72,7 @@ test('booking requests snapshot both saved locations and reject foreign delivery
   });
   assert.equal((await actions.requestManagedBookingAction({}, form({ ...measurements, locationId: 'p', deliveryLocationId: 'foreign', details: 'One parcel for delivery' }))).ok, false);
   assert.equal(saved, undefined);
-  assert.equal((await actions.requestManagedBookingAction({}, form({ ...measurements, locationId: 'p', deliveryLocationId: 'd', details: 'One parcel for delivery' }))).ok, true);
+  assert.equal((await actions.requestManagedBookingAction({}, form({ ...measurements, ...contents, locationId: 'p', deliveryLocationId: 'd', details: 'One parcel for delivery' }))).ok, true);
   assert.equal(saved.pickupSnapshot.address, 'Main road'); assert.equal(saved.deliverySnapshot.address, 'Market road');
   assert.equal(saved.deliveryLocationId, 'd');
   assert.equal(saved.weightKg, 2.5); assert.equal(saved.lengthCm, 30); assert.equal(saved.breadthCm, 20); assert.equal(saved.heightCm, 15);
@@ -76,7 +89,7 @@ test('package measurements must be present, positive and within limits', async (
 test('confirmation rejects a shipment with a different delivery address', async () => {
   let updated = false;
   const tx = {
-    managedBookingRequest: { findUnique: async () => ({ customerId: 'client-a', locationId: 'p', deliveryLocationId: 'd', status: 'REQUESTED' }), updateMany: async () => { updated = true; return { count: 1 }; } },
+    managedBookingRequest: { findUnique: async () => ({ customerId: 'client-a', locationId: 'p', deliveryLocationId: 'd', status: 'REQUESTED', restrictedGoodsClear: true, goodsReviewedAt: new Date() }), updateMany: async () => { updated = true; return { count: 1 }; } },
     managedShipment: { findUnique: async () => ({ id: 's', locationId: 'p', deliveryLocationId: 'other' }) },
   };
   const result = await load({ $transaction: async fn => fn(tx) }).confirmManagedRequestAction({}, form({ requestId: 'r', awb: 'ABC123' }));

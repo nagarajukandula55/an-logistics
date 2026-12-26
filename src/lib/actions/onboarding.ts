@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { requireOnboardingAdmin } from "@/lib/onboarding";
 import { getMarketplaceTenantId } from "@/lib/marketplace-tenant";
 import { notifyOpsTelegram } from "@/lib/telegram";
-import bcrypt from "bcryptjs";
+import { preparePortalInvite, deliverPortalInvite } from "@/lib/portal-invites";
 import { randomBytes } from "crypto";
 import { getIndicativeRates } from "@/lib/indicative-pricing";
 import { sendEmail } from "@/lib/email";
@@ -176,10 +176,8 @@ export async function activatePartnerAction(_: OnboardingState, fd: FormData): P
     if (!Number.isFinite(marginValue) || (marginType === "PERCENT" && marginValue > 100)) return { ok: false, error: "Enter a valid reseller margin." };
     if (!courierIds.length)
         return { ok: false, error: "Allocate at least one active courier." };
-    const password = randomBytes(18).toString("base64url");
-    const passwordHash = await bcrypt.hash(password, 12);
     try {
-        await prisma.$transaction(async (tx) => {
+        const invite = await prisma.$transaction(async (tx) => {
             const a = await tx.partnerApplication.findUnique({ where: { id }, include: { customer: { include: { agreements: true } } } });
             if (!a?.customer || a.status === "ACTIVE" || a.status === "REJECTED")
                 throw new Error("Application cannot be activated.");
@@ -190,14 +188,15 @@ export async function activatePartnerAction(_: OnboardingState, fd: FormData): P
             if (await tx.user.findUnique({ where: { email: a.email } }))
                 throw new Error("An account with this email already exists; resolve it before activation.");
             await tx.customerCourier.createMany({ data: [...new Set(courierIds)].map(courierPartnerId => ({ customerId: a.customerId!, courierPartnerId })), skipDuplicates: true });
-            await tx.user.create({ data: { name: a.name, email: a.email, passwordHash, role: "CUSTOMER", tenantId: a.customer.tenantId, customerId: a.customerId, isBusinessOwner: true, mustChangePassword: true } });
             await tx.customer.update({ where: { id: a.customerId! }, data: { isActive: true, resellerMarginType: marginType, resellerMarginValue: a.accountType === "reseller" ? marginValue : 0 } });
             await tx.partnerApplication.update({ where: { id }, data: { status: "ACTIVE" } });
+            return preparePortalInvite(tx, a.customerId!, a.email);
         }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+        const delivery = await deliverPortalInvite(invite);
+        revalidatePath("/onboarding");
+        return { ok: true, message: `Account activated. Portal invitation · ${delivery}.` };
     }
     catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : "Activation failed" };
     }
-    revalidatePath("/onboarding");
-    return { ok: true, message: "Account activated. Share this temporary password securely (shown only in this response): " + password + ". Password change is required at first login." };
 }

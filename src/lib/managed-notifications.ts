@@ -4,21 +4,23 @@ import { getEmailConfig, getTelegramConfig } from "@/lib/integration-settings";
 import { sendEmailWithResult } from "@/lib/email";
 import { sendRawTelegramMessage } from "@/lib/telegram";
 import { managedPublicUrl } from "@/lib/managed-notification-utils";
+import { escapeNotificationHtml, managedNotificationContent } from "@/lib/managed-notification-content";
 
-type Event = "REQUESTED" | "CONFIRMED" | "DOCUMENT" | "TRACKING" | "INVOICE";
+type Event = "REQUESTED" | "CONFIRMED" | "QUOTE" | "DOCUMENT" | "TRACKING" | "INVOICE";
 const messages: Record<Event, string> = {
   REQUESTED: "A booking request was received.",
   CONFIRMED: "Your booking has been confirmed.",
+  QUOTE: "Your shipment price has been approved.",
   DOCUMENT: "A shipment document is available.",
   TRACKING: "A shipment tracking update is available.",
   INVOICE: "An invoice is available.",
 };
-export async function queueManagedEvent(tx: Prisma.TransactionClient, customerId: string, key: string, event: Event) {
+export async function queueManagedEvent(tx: Prisma.TransactionClient, customerId: string, key: string, event: Event, message = messages[event]) {
   const channels = event === "REQUESTED"
-    ? [{ channel: "TELEGRAM", audience: "OPS" }]
+    ? [{ channel: "TELEGRAM", audience: "OPS" }, { channel: "EMAIL", audience: "OPS" }]
     : [{ channel: "EMAIL", audience: "CUSTOMER" }, { channel: "TELEGRAM", audience: "CUSTOMER" }];
   await tx.managedNotification.createMany({
-    data: channels.map(c => ({ customerId, eventKey: key, ...c, message: messages[event] })),
+    data: channels.map(c => ({ customerId, eventKey: key, ...c, message })),
     skipDuplicates: true,
   });
 }
@@ -34,13 +36,14 @@ export async function dispatchManagedNotifications(limit = 25) {
     if (!claimed.count) continue;
     let status = "FAILED", lastError: string | null = null;
     try {
+      const content = await managedNotificationContent(item, origin);
       if (!item.customer.isActive || !item.customer.managedOperations) lastError = "Customer is inactive.";
-      else if (item.channel === "EMAIL" && item.audience === "CUSTOMER") {
-        const to = item.customer.billingEmail || item.customer.email;
+      else if (item.channel === "EMAIL" && ["CUSTOMER", "OPS"].includes(item.audience)) {
+        const to = item.audience === "OPS" ? process.env.MANAGED_OPS_EMAIL || process.env.AGREEMENTS_NOTIFY_EMAIL : item.customer.email || item.customer.billingEmail;
         const config = await getEmailConfig();
         if (!to || !config.resendApiKey || !config.emailFrom) lastError = "Customer email or email provider is not configured.";
         else {
-          const result = await sendEmailWithResult({ to, subject: "AN Logistics portal update", html: `<p>${item.message}</p><p><a href="${origin}/portal/managed">Open customer portal</a></p>`, idempotencyKey: `managed-${item.id}` });
+          const result = await sendEmailWithResult({ to, subject: content.subject, html: `<p>${escapeNotificationHtml(content.message)}</p><p><a href="${escapeNotificationHtml(content.url)}">Open ${item.audience === "OPS" ? "operations" : "portal"}</a></p>`, idempotencyKey: `managed-${item.id}` });
           if (result.ok) status = "SENT";
           else { status = /unconfirmed|HTTP 5\d\d/i.test(result.error) ? "UNCERTAIN" : "FAILED"; lastError = result.error; }
         }
@@ -49,8 +52,7 @@ export async function dispatchManagedNotifications(limit = 25) {
         const chat = item.audience === "OPS" ? config.opsGroupChatId : item.customer.managedTelegram?.chatId;
         if (!config.botToken || !chat) lastError = "Telegram bot or destination is not configured.";
         else {
-          const path = item.audience === "OPS" ? `/client-operations?customer=${encodeURIComponent(item.customerId)}` : "/portal/managed";
-          const ok = await sendRawTelegramMessage(chat, `${item.message}\n${origin}${path}`);
+          const ok = await sendRawTelegramMessage(chat, `${escapeNotificationHtml(content.message)}\n${escapeNotificationHtml(content.url)}`);
           status = ok ? "SENT" : "UNCERTAIN";
           if (!ok) lastError = "Telegram delivery unconfirmed. Check the chat before retrying.";
         }

@@ -38,8 +38,12 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
         if (!parsed.success) return null;
         const { username, password } = parsed.data;
 
-        const user = await prisma.user.findUnique({ where: { email: username }, include: { tenant: true } });
+        const loginId = username.trim().toUpperCase();
+        const byLogisticsId = /^ANL\d{4,8}$/.test(loginId);
+        const user = await prisma.user.findUnique({ where: byLogisticsId ? { portalLoginId: loginId } : { email: username },
+          include: { tenant: true, customer: { select: { isActive: true, managedOperations: true, logisticsId: true } } } });
         if (!user || !user.isActive) return null;
+        if (byLogisticsId && (user.role !== "CUSTOMER" || !user.customer?.isActive || user.customer.logisticsId !== loginId)) return null;
 
         const valid = await bcrypt.compare(password, user.passwordHash);
         if (!valid) return null;
