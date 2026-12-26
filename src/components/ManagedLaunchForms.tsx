@@ -12,8 +12,9 @@ function Form({ action, children, label }: { action: Action; children: React.Rea
   const [s, submit, pending] = useActionState(action, { ok: false });
   return <form action={submit} className="flex flex-col gap-2">{children}{s.error && <p role="alert" className="text-danger text-sm">{s.error}</p>}{s.message && <p role="status" className="text-success text-sm">{s.message}</p>}<Button type="submit" loading={pending}>{label}</Button></form>;
 }
-export function BillingSetup({ customerId, customer, rate }: {
+export function BillingSetup({ customerId, customer, rate, bizFlow = false }: {
   customerId: string; customer: { billingName: string | null; billingAddress: string | null; gstin: string | null };
+  bizFlow?: boolean;
   rate: { stepKg: number; divisor: number; pricePerStepPaisa: number; taxBasisPoints: number; paymentDays: number } | null;
 }) {
   const fields = [
@@ -23,9 +24,9 @@ export function BillingSetup({ customerId, customer, rate }: {
     ["priceRupees", "Price per increment (₹)", rate ? rate.pricePerStepPaisa / 100 : "", "number"],
     ["taxPercent", "Tax (%)", rate ? rate.taxBasisPoints / 100 : "", "number"], ["paymentDays", "Payment terms (days)", rate?.paymentDays ?? "", "number"],
   ];
-  return <div className="grid gap-6 lg:grid-cols-2"><Form action={saveManagedRateAction} label="Save billing settings"><input type="hidden" name="customerId" value={customerId}/>
+  return <div className="grid gap-6 lg:grid-cols-2">{!bizFlow && <Form action={saveManagedRateAction} label="Save billing settings"><input type="hidden" name="customerId" value={customerId}/>
     {fields.map(([name, label, value, type]) => <Field key={name} label={String(label)}><Input name={String(name)} type={String(type)} defaultValue={value} step={type === "number" ? "0.01" : undefined} required={name !== "gstin"}/></Field>)}
-  </Form><Form action={draftManagedInvoiceAction} label="Create draft invoice"><input type="hidden" name="customerId" value={customerId}/><p className="text-sm">Includes unbilled shipments delivered within the India-time date range.</p><Field label="Delivered from"><Input name="from" type="date" required/></Field><Field label="Delivered through"><Input name="to" type="date" required/></Field></Form></div>;
+  </Form>}<Form action={draftManagedInvoiceAction} label="Create draft invoice"><input type="hidden" name="customerId" value={customerId}/><p className="text-sm">Includes unbilled shipments delivered within the India-time date range.{bizFlow && " Each shipment needs an approved MLB quote."}</p><Field label="Delivered from"><Input name="from" type="date" required/></Field><Field label="Delivered through"><Input name="to" type="date" required/></Field></Form></div>;
 }
 export function InvoiceAction({ id, operation }: { id: string; operation: "ISSUE" | "PAID" | "DELETE" }) {
   return <Form action={changeManagedInvoiceAction} label={operation === "ISSUE" ? "Issue invoice" : operation === "PAID" ? "Record payment" : "Delete draft"}><input type="hidden" name="invoiceId" value={id}/><input type="hidden" name="operation" value={operation}/>{operation === "PAID" && <Field label="Payment reference"><Input name="paymentRef" required/></Field>}</Form>;

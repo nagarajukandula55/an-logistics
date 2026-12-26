@@ -8,6 +8,7 @@ import { requireOnboardingAdmin } from "@/lib/onboarding";
 import { COMPANY_PROFILE } from "@/lib/company-profile";
 import { billingPeriod, priceManagedShipment } from "@/lib/managed-pricing";
 import { queueManagedEvent } from "@/lib/managed-notifications";
+import { calculateVolumetricWeight } from "@/lib/volumetric-weight";
 import type { ManagedState } from "@/lib/actions/managed-operations";
 
 const id = z.string().min(1);
@@ -25,8 +26,9 @@ export async function saveManagedRateAction(_: ManagedState, form: FormData): Pr
       priceRupees: z.string().regex(/^\d{1,7}(?:\.\d{1,2})?$/), taxPercent: z.coerce.number().min(0).max(100).multipleOf(0.01),
       paymentDays: z.coerce.number().int().min(0).max(365),
     }).parse(Object.fromEntries(form));
-    const customer = await prisma.customer.findFirst({ where: { id: d.customerId, managedOperations: true, isActive: true } });
+    const customer = await prisma.customer.findFirst({ where: { id: d.customerId, managedOperations: true, isActive: true }, include: { bizFlowConnection: true } });
     if (!customer) throw new Error("Managed client not found.");
+    if (customer.bizFlowConnection) throw new Error("My Biz Flow clients use approved MLB shipment quotes.");
     const pricePerStepPaisa = Math.round(Number(d.priceRupees) * 100);
     if (pricePerStepPaisa > 2147483647) throw new Error("Rate exceeds supported limit.");
     const rate = { stepKg: d.stepKg, divisor: d.divisor, pricePerStepPaisa, taxBasisPoints: Math.round(d.taxPercent * 100), paymentDays: d.paymentDays };
@@ -43,17 +45,29 @@ export async function draftManagedInvoiceAction(_: ManagedState, form: FormData)
     const d = z.object({ customerId: id, from: z.string(), to: z.string() }).parse(Object.fromEntries(form));
     const { start, end } = billingPeriod(d.from, d.to);
     await prisma.$transaction(async tx => {
-      const customer = await tx.customer.findFirst({ where: { id: d.customerId, managedOperations: true, isActive: true }, include: { managedRate: true } });
-      if (!customer?.managedRate || !customer.billingName || !customer.billingAddress) throw new Error("Save billing details and a rate first.");
-      const shipments = await tx.managedShipment.findMany({ where: { customerId: d.customerId, status: "DELIVERED", statusAt: { gte: start, lt: end }, invoiceLine: null } });
+      const customer = await tx.customer.findFirst({ where: { id: d.customerId, managedOperations: true, isActive: true }, include: { managedRate: true, bizFlowConnection: true } });
+      if (!customer || !customer.billingName || !customer.billingAddress) throw new Error("Save billing details first.");
+      const shipments = await tx.managedShipment.findMany({ where: { customerId: d.customerId, status: "DELIVERED", statusAt: { gte: start, lt: end }, invoiceLine: null },
+        include: { requests: { include: { bizFlowRequest: true } } } });
       if (!shipments.length) throw new Error("No unbilled delivered shipments in this delivery date range.");
-      const rate = customer.managedRate;
-      const lines = shipments.map(s => ({ shipmentId: s.id, awb: s.awb, ...priceManagedShipment(s, rate), stepKg: rate.stepKg, pricePerStepPaisa: rate.pricePerStepPaisa, taxBasisPoints: rate.taxBasisPoints }));
+      const rate = customer.managedRate, biz = customer.bizFlowConnection;
+      if (biz ? biz.paymentDays == null : !rate) throw new Error("Billing terms are missing.");
+      const lines = shipments.map(s => {
+        if (!biz) return { shipmentId: s.id, awb: s.awb, ...priceManagedShipment(s, rate!), stepKg: rate!.stepKg, pricePerStepPaisa: rate!.pricePerStepPaisa, taxBasisPoints: rate!.taxBasisPoints };
+        const quote = s.requests.find(r => r.bizFlowRequest?.partnerRef === biz.partnerRef)?.bizFlowRequest;
+        if (!quote || quote.approvedAmountPaisa == null || quote.approvedTaxBasisPoints == null || !quote.approvedChargeableKg || !quote.quoteApprovedAt ||
+            !s.weightKg || !s.lengthCm || !s.breadthCm || !s.heightCm) throw new Error(`Approve the MLB quote for AWB ${s.awb} first.`);
+        const kg = calculateVolumetricWeight({ actualWeightKg: s.weightKg, lengthCm: s.lengthCm, widthCm: s.breadthCm, heightCm: s.heightCm }).chargeableWeightKg;
+        if (kg !== quote.approvedChargeableKg) throw new Error(`Measurements changed. Reapprove the quote for AWB ${s.awb}.`);
+        return { shipmentId: s.id, awb: s.awb, chargeableKg: kg, steps: 1, stepKg: kg, pricePerStepPaisa: quote.approvedAmountPaisa,
+          taxBasisPoints: quote.approvedTaxBasisPoints, amountPaisa: quote.approvedAmountPaisa,
+          taxPaisa: Math.round(quote.approvedAmountPaisa * quote.approvedTaxBasisPoints / 10000), pricingNote: quote.quoteNote };
+      });
       const subtotalPaisa = lines.reduce((a, l) => a + l.amountPaisa, 0), taxPaisa = lines.reduce((a, l) => a + l.taxPaisa, 0);
       if (subtotalPaisa + taxPaisa > 2147483647) throw new Error("Invoice exceeds supported limit.");
       await tx.managedInvoice.create({ data: {
         number: `MINV-${new Date().getUTCFullYear()}-${randomBytes(6).toString("hex").toUpperCase()}`, customerId: d.customerId,
-        subtotalPaisa, taxPaisa, totalPaisa: subtotalPaisa + taxPaisa, paymentDays: rate.paymentDays,
+        subtotalPaisa, taxPaisa, totalPaisa: subtotalPaisa + taxPaisa, paymentDays: biz ? biz.paymentDays! : rate!.paymentDays,
         billTo: { name: customer.billingName, address: customer.billingAddress, gstin: customer.gstin },
         seller: { name: COMPANY_PROFILE.invoiceName, address: COMPANY_PROFILE.address, gstin: COMPANY_PROFILE.gstin },
         lines: { create: lines },

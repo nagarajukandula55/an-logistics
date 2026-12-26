@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { activationSchema, bizBookingSchema, bizFlowAuthorized, bizLocationSchema, bizLocationSnapshot, partnerRefSchema, readBizBody } from "@/lib/biz-flow-integration";
 import { queueManagedEvent } from "@/lib/managed-notifications";
+import { loadMlbMatrices, mlbPartnerCards } from "@/lib/biz-flow-mlb-pricing";
 
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -69,13 +70,17 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
   const parsed = partnerRefSchema.safeParse(new URL(req.url).searchParams.get("partnerRef"));
   if (!parsed.success) return bad();
   const connection = await prisma.bizFlowConnection.findUnique({ where: { partnerRef: parsed.data }, include: { customer: { select: { isActive: true } } } });
-  if (!connection) return path.length === 1 && path[0] === "overview" ? json({ status: "NOT_CONFIGURED" }) : json({ error: "Not found." }, 404);
+  if (!connection) {
+    if (path.length !== 1 || path[0] !== "overview") return json({ error: "Not found." }, 404);
+    const pin = new URL(req.url).searchParams.get("previewPincode");
+    return json({ status: "NOT_CONFIGURED", ...(pin && /^[1-9]\d{5}$/.test(pin) ? { pricing: mlbPartnerCards([{ code: "PRIMARY", pincode: pin, pickupEnabled: true }], {}, await loadMlbMatrices(prisma)) } : {}) });
+  }
   if (connection.status === "ACTIVE" && !connection.customer?.isActive) return json({ status: "DISABLED" });
   if (path[0] === "invoice" && path.length === 2) {
     if (connection.status !== "ACTIVE" || !connection.customerId) return json({ error: "Forbidden." }, 403);
     const invoice = await prisma.managedInvoice.findFirst({ where: { id: path[1], customerId: connection.customerId, status: { in: ["ISSUED", "PAID"] } },
       select: { number: true, status: true, issuedAt: true, dueAt: true, billTo: true, seller: true, subtotalPaisa: true, taxPaisa: true, totalPaisa: true,
-        lines: { select: { awb: true, chargeableKg: true, stepKg: true, pricePerStepPaisa: true, taxBasisPoints: true, amountPaisa: true, taxPaisa: true } } } });
+        lines: { select: { awb: true, chargeableKg: true, stepKg: true, pricePerStepPaisa: true, taxBasisPoints: true, amountPaisa: true, taxPaisa: true, pricingNote: true } } } });
     return invoice ? json(invoice) : json({ error: "Not found." }, 404);
   }
   if (path[0] === "document" && path.length === 2) {
@@ -85,16 +90,20 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
     return new Response(new Uint8Array(doc.bytes), { headers: { "Content-Type": doc.mimeType, "Content-Disposition": `attachment; filename="${doc.name.replace(/[^a-zA-Z0-9._ -]/g, "_")}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
   }
   if (path.length !== 1 || path[0] !== "overview") return json({ error: "Not found." }, 404);
-  if (connection.status !== "ACTIVE" || !connection.customerId) return json({ status: connection.status });
-  const [locations, requests, invoices, rate] = await Promise.all([
+  if (connection.status !== "ACTIVE" || !connection.customerId) {
+    const pending = activationSchema.safeParse({ ...connection, gstin: connection.gstin ?? "" });
+    return json({ status: connection.status, ...(connection.status === "PENDING" && pending.success ? { pricing: mlbPartnerCards(pending.data.locations, connection.mlbZoneOverrides, await loadMlbMatrices(prisma)) } : {}) });
+  }
+  const [locations, requests, invoices] = await Promise.all([
     prisma.customerLocation.findMany({ where: { customerId: connection.customerId }, orderBy: { code: "asc" } }),
     prisma.bizFlowRequest.findMany({ where: { partnerRef: parsed.data }, orderBy: { createdAt: "desc" }, take: 100, include: {
       request: { include: { shipment: { include: { documents: { select: { id: true, name: true } } } } } },
     } }),
     prisma.managedInvoice.findMany({ where: { customerId: connection.customerId, status: { in: ["ISSUED", "PAID"] } }, select: { id: true, number: true, status: true, totalPaisa: true, dueAt: true }, orderBy: { createdAt: "desc" }, take: 100 }),
-    prisma.managedRate.findUnique({ where: { customerId: connection.customerId }, select: { stepKg: true, divisor: true, pricePerStepPaisa: true, taxBasisPoints: true, paymentDays: true } }),
   ]);
   return json({ status: "ACTIVE", locations: locations.map(l => ({ ...bizLocationSnapshot(l), pickupEnabled: l.pickupEnabled, deliveryEnabled: l.deliveryEnabled })),
     requests: requests.map(r => ({ id: r.requestId, status: r.request.status, createdAt: r.createdAt, awb: r.request.shipment?.awb ?? null,
-      tracking: r.request.shipment?.status ?? null, documents: r.request.shipment?.documents ?? [] })), invoices, rate });
+      tracking: r.request.shipment?.status ?? null, documents: r.request.shipment?.documents ?? [] })), invoices,
+    rate: { taxBasisPoints: connection.taxBasisPoints, paymentDays: connection.paymentDays },
+    pricing: mlbPartnerCards(locations, connection.mlbZoneOverrides, await loadMlbMatrices(prisma)) });
 }

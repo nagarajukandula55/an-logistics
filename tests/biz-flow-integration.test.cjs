@@ -60,6 +60,7 @@ test("document and invoice lookups are scoped to the linked customer", async () 
     const mocks = {
       "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } },
       "@/lib/prisma": { prisma }, "@/lib/biz-flow-integration": mod.exports,
+      "@/lib/biz-flow-mlb-pricing": { mlbPartnerCards: () => ({ pickups: [], cards: [] }) },
       "@/lib/managed-notifications": { queueManagedEvent: async () => {} },
     };
     vm.runInNewContext(code, { module: route, exports: route.exports, require: name => mocks[name] ?? require(name), Response, Request, URL, Error });
