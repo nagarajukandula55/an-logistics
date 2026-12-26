@@ -37,6 +37,7 @@ const delivery = { ...pickup, code: "D", pickupEnabled: false, deliveryEnabled: 
 test("activation needs distinct locations and both roles", () => {
   const d = { partnerRef: "VND1234", businessName: "Example", contactEmail: "test@example.com", contactPhone: "1234567890", billingAddress: "Main road", billingStateCode: "07", locations: [pickup, delivery] };
   assert.equal(activationSchema.safeParse(d).success, true);
+  assert.equal(activationSchema.safeParse({ ...d, locations: [{ ...pickup, deliveryEnabled: true }] }).success, true);
   assert.equal(activationSchema.safeParse({ ...d, locations: [pickup, { ...delivery, code: "P" }] }).success, false);
   assert.equal(activationSchema.safeParse({ ...d, locations: [pickup, { ...delivery, deliveryEnabled: false }] }).success, false);
   assert.equal(activationSchema.safeParse({ ...d, gstin: "29ABCDE1234F1Z5" }).success, false);

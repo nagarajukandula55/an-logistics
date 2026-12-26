@@ -5,8 +5,10 @@ import { BizFlowAdminForm } from "@/components/BizFlowAdminForm";
 import { activationSchema } from "@/lib/biz-flow-integration";
 import { loadMlbMatrices, mlbPartnerCards, mlbPickupZone } from "@/lib/biz-flow-mlb-pricing";
 import { BizFlowPricingControls } from "@/components/BizFlowPricingControls";
-export default async function BizFlowPartners() {
+import { BizFlowPartnerDirectory } from "@/components/BizFlowPartnerDirectory";
+export default async function BizFlowPartners({ searchParams }: { searchParams: Promise<{ search?: string; cursor?: string; partner?: string }> }) {
   await requireOnboardingAdmin();
+  const query = await searchParams;
   const [connections, matrices] = await Promise.all([prisma.bizFlowConnection.findMany({ orderBy: { updatedAt: "desc" }, include: {
     customer: { include: { locations: true } },
     requests: { include: { request: { include: { location: true, shipment: { include: { invoiceLine: true } } } } } },
@@ -14,6 +16,7 @@ export default async function BizFlowPartners() {
   return <div className="mx-auto max-w-4xl space-y-5"><header><p className="eyebrow">Operations</p><h1 className="h-page">My Biz Flow partners</h1>
     <p className="text-sm text-ink-2">Review service requests and agree pricing before activation.</p></header>
     <Link href="/client-operations" className="text-accent underline">Managed clients</Link>
+    <BizFlowPartnerDirectory {...query}/>
     {!connections.length && <p>No partner requests yet.</p>}
     {connections.map(c => {
       const locations = activationSchema.safeParse({ ...c, gstin: c.gstin ?? "", locations: c.status === "ACTIVE" || c.status === "DISABLED" ? c.customer?.locations ?? c.locations : c.locations });

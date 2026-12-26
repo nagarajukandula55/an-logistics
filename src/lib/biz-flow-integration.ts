@@ -27,7 +27,7 @@ export const activationSchema = z.object({
   contactPhone: required(30), billingAddress: required(500),
   billingStateCode: z.string().refine(validGstState, "Select a valid GST state code."),
   gstin: z.string().trim().toUpperCase().regex(/^$|^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/).optional().default(""),
-  locations: z.array(bizLocationSchema).min(2).max(20),
+  locations: z.array(bizLocationSchema).min(1).max(20),
 }).refine(d => (!d.gstin || d.gstin.slice(0, 2) === d.billingStateCode) && new Set(d.locations.map(l => l.code)).size === d.locations.length &&
   d.locations.some(l => l.pickupEnabled) && d.locations.some(l => l.deliveryEnabled), "Provide unique locations with pickup and delivery coverage.");
 export const shipmentContentsSchema = z.object({
