@@ -177,6 +177,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
       packedItems: r.request.packedItems, declaredValuePaisa: r.request.declaredValuePaisa, insuranceRequired: r.request.insuranceRequired,
       bookingMeta: r.request.bookingMeta,
       insurancePremiumPaisa: r.request.insurancePremiumPaisa, approvedAmountPaisa: r.approvedInsurancePaisa == null ? null : r.approvedAmountPaisa, approvedInsurancePaisa: r.approvedInsurancePaisa,
+      approvedTaxBasisPoints: r.approvedTaxBasisPoints,
       approvedExtrasPaisa: r.approvedExtrasPaisa,
     tracking: r.request.shipment?.status ?? null, documents: r.request.shipment?.documents ?? [] })), invoices, shipments,
     rate: { taxBasisPoints: connection.taxBasisPoints, paymentDays: connection.paymentDays },
