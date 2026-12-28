@@ -106,3 +106,21 @@ export async function configureTelegramWebhookAction() {
   if (!response.ok || !data?.ok) return { ok: false, error: data?.description ?? `Telegram returned ${response.status}` };
   return { ok: true };
 }
+
+export async function checkTelegramConnectionAction() {
+  await requireAdmin();
+  const config = await getTelegramConfig();
+  if (!config.botToken || !config.webhookSecret) return { ok: false, error: "Save the bot token and webhook secret first." };
+  try {
+    const api = `https://api.telegram.org/bot${config.botToken}`;
+    const responses = await Promise.all(["getMe", "getWebhookInfo"].map(method => fetch(`${api}/${method}`, { cache: "no-store", signal: AbortSignal.timeout(10000) })));
+    const [me, hook] = await Promise.all(responses.map(r => r.json()));
+    if (responses.some(r => !r.ok) || !me?.ok || !hook?.ok) return { ok: false, error: "Telegram rejected the bot connection. Check the token." };
+    if (String(me.result?.username ?? "").toLowerCase() !== config.botUsername.replace(/^@/, "").toLowerCase())
+      return { ok: false, error: "The configured username does not match the bot token." };
+    const expected = (process.env.NEXT_PUBLIC_APP_URL || "https://logistics.angroup.in").replace(/\/$/, "") + "/api/telegram/webhook";
+    if (hook.result?.url !== expected) return { ok: false, error: "The bot webhook points elsewhere or is unset. Verify the bot before choosing Set webhook." };
+    if (hook.result?.last_error_date) return { ok: true, message: `Bot and webhook match. Pending updates: ${Number(hook.result.pending_update_count) || 0}. Telegram reported a delivery error previously. Check recent server logs and send a fresh test.` };
+    return { ok: true, message: `Bot and webhook match. Pending updates: ${Number(hook.result?.pending_update_count) || 0}.` };
+  } catch { return { ok: false, error: "Could not reach Telegram. Retry the connection check." }; }
+}

@@ -1,8 +1,11 @@
 import { prisma } from "@/lib/prisma";
 import { hashManagedToken, managedPublicUrl } from "@/lib/managed-notification-utils";
-import { sendRawTelegramMessage } from "@/lib/telegram";
+import { sendRawTelegramMessage, sendTelegramDocumentBytes } from "@/lib/telegram";
+import { escapeNotificationHtml } from "@/lib/managed-notification-content";
 
-export async function handleManagedTelegram(chatId: string, chatType: string, title: string | undefined, text: string) {
+const help = "Commands\n/shipments — recent shipments\n/track AWB — tracking history\n/documents AWB — send shipment documents to this chat\n/requests — booking requests\n/invoices — recent invoices\n/book — open booking portal\n/help — commands\nSend a text message to contact operations.";
+
+export async function handleManagedTelegram(chatId: string, chatType: string, title: string | undefined, text: string, messageId?: number) {
   const match = text.match(/^\/start(?:@\S+)?\s+managed_([A-Za-z0-9_-]{32})$/);
   if (match) {
     const kind = chatType === "private" ? "personal" : ["group", "supergroup"].includes(chatType) ? "group" : null;
@@ -22,16 +25,67 @@ export async function handleManagedTelegram(chatId: string, chatType: string, ti
         });
       } catch { linked = false; }
     }
-    await sendRawTelegramMessage(chatId, linked ? "Linked to your customer portal. Use /shipments or /documents for the secure portal." : "This link is unavailable. Generate a new link from your customer portal.");
+    await sendRawTelegramMessage(chatId, linked ? `Linked to your Logistics account.\n${help}` : "This link is unavailable. Generate a new link from the customer portal.");
     return true;
   }
-  if (text === "/shipments" || text === "/documents") {
-    const link = await prisma.managedTelegramLink.findUnique({ where: { chatId }, include: { customer: true } });
-    if (link?.customer.isActive && link.customer.managedOperations) {
-      const origin = managedPublicUrl();
-      await sendRawTelegramMessage(chatId, origin ? `Sign in to view your shipments and documents: ${origin}/portal/managed` : "Open your customer portal to view shipments and documents.");
-      return true;
-    }
+
+  const link = await prisma.managedTelegramLink.findUnique({ where: { chatId }, include: { customer: true } });
+  if (!link) return false;
+  if (!link.customer.isActive || !link.customer.managedOperations) {
+    await sendRawTelegramMessage(chatId, "This Logistics account is inactive. Contact operations.");
+    return true;
   }
-  return false;
+  const customerId = link.customerId;
+  const [rawCommand, ...args] = text.trim().split(/\s+/);
+  const command = rawCommand.toLowerCase().split("@")[0];
+  const awb = (args[0] ?? "").toUpperCase();
+  const validAwb = /^[A-Z0-9_-]{3,80}$/.test(awb);
+  const escape = escapeNotificationHtml;
+  if (["/start", "/help"].includes(command)) {
+    await sendRawTelegramMessage(chatId, help);
+  } else if (command === "/book") {
+    const origin = managedPublicUrl();
+    await sendRawTelegramMessage(chatId, origin ? `Request a booking: ${escape(origin)}/portal/managed` : "Open your Logistics portal to request a booking.");
+  } else if (command === "/shipments") {
+    const shipments = await prisma.managedShipment.findMany({ where: { customerId }, orderBy: { bookedAt: "desc" }, take: 10, select: { awb: true, status: true } });
+    await sendRawTelegramMessage(chatId, shipments.length ? shipments.map(s => `${escape(s.awb)} · ${escape(s.status.replaceAll("_", " "))}`).join("\n") : "No shipments found.");
+  } else if (command === "/track" || command === "/documents" || command === "/document") {
+    if (!validAwb) { await sendRawTelegramMessage(chatId, `Usage: ${command} AWB`); return true; }
+    const shipment = await prisma.managedShipment.findFirst({ where: { customerId, awb }, select: { id: true, awb: true, status: true } });
+    if (!shipment) { await sendRawTelegramMessage(chatId, "Shipment not found for this account."); return true; }
+    if (command === "/track") {
+      const events = await prisma.managedTrackingEvent.findMany({ where: { shipmentId: shipment.id }, orderBy: { eventAt: "desc" }, take: 5 });
+      await sendRawTelegramMessage(chatId, `${escape(shipment.awb)} · ${escape(shipment.status.replaceAll("_", " "))}` +
+        events.map(e => `\n${escape(e.eventAt.toISOString().slice(0, 10))} · ${escape(e.status.replaceAll("_", " "))}`).join(""));
+    } else {
+      const docs = await prisma.managedShipmentDocument.findMany({ where: { shipmentId: shipment.id }, orderBy: { createdAt: "desc" }, take: 5 });
+      if (!docs.length) await sendRawTelegramMessage(chatId, "No documents have been shared for this shipment.");
+      for (const doc of docs) {
+        const sent = await sendTelegramDocumentBytes(chatId, new Uint8Array(doc.bytes).buffer, doc.name, doc.mimeType);
+        if (!sent) await sendRawTelegramMessage(chatId, "A document could not be delivered. Open the portal or contact operations.");
+      }
+    }
+  } else if (command === "/requests") {
+    const requests = await prisma.managedBookingRequest.findMany({ where: { customerId }, orderBy: { createdAt: "desc" }, take: 5,
+      select: { status: true, createdAt: true, shipment: { select: { awb: true } } } });
+    await sendRawTelegramMessage(chatId, requests.length ? requests.map(r => `${r.createdAt.toISOString().slice(0, 10)} · ${escape(r.status)}${r.shipment ? ` · ${escape(r.shipment.awb)}` : ""}`).join("\n") : "No booking requests found.");
+  } else if (command === "/invoices") {
+    const invoices = await prisma.managedInvoice.findMany({ where: { customerId, status: { in: ["ISSUED", "PAID"] } }, orderBy: { createdAt: "desc" }, take: 5,
+      select: { number: true, status: true } });
+    const origin = managedPublicUrl();
+    await sendRawTelegramMessage(chatId, (invoices.length ? invoices.map(i => `${escape(i.number)} · ${escape(i.status)}`).join("\n") : "No issued invoices found.") +
+      (origin ? `\nPortal: ${escape(origin)}/portal/managed` : ""));
+  } else if (command.startsWith("/")) {
+    await sendRawTelegramMessage(chatId, help);
+  } else if (messageId != null && text.trim()) {
+    const created = await prisma.$transaction(async tx => {
+      const inserted = await tx.managedTelegramMessage.createMany({ data: [{ customerId, chatId, telegramMessageId: String(messageId), direction: "IN", text: text.slice(0, 2000), deliveryStatus: "RECEIVED" }], skipDuplicates: true });
+      if (!inserted.count) return false;
+      const row = await tx.managedTelegramMessage.findUniqueOrThrow({ where: { chatId_telegramMessageId: { chatId, telegramMessageId: String(messageId) } }, select: { id: true } });
+      await tx.managedNotification.createMany({ data: ["EMAIL", "TELEGRAM"].map(channel => ({ customerId, eventKey: `telegram-inbound:${row.id}`, channel, audience: "OPS", message: "A customer sent a Telegram message." })), skipDuplicates: true });
+      return true;
+    });
+    if (created) await sendRawTelegramMessage(chatId, "Your message was shared with AN Logistics operations.");
+  }
+  return true;
 }

@@ -104,6 +104,7 @@ test("document and invoice lookups are scoped to the linked customer", async () 
       "@/lib/invoice-particulars": { invoiceDisplayDetails: () => null },
       "@/lib/gst-state-codes": states.exports,
       "@/lib/managed-notifications": { queueManagedEvent: async () => {} },
+      "@/lib/managed-telegram-link": { createManagedLinkForCustomer: async () => ({ url: "https://t.me/testbot" }) },
     };
     vm.runInNewContext(code, { module: route, exports: route.exports, require: name => mocks[name] ?? require(name), Response, Request, URL, Error });
     const req = new Request("https://example.com/api?partnerRef=VND1234", { headers: { "x-biz-flow-key": "a".repeat(32) } });

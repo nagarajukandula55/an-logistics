@@ -9,6 +9,7 @@ import { syncAnyPay } from "@/lib/any-pay-accounting";
 import { amountInWords, invoiceDisplayDetails } from "@/lib/invoice-particulars";
 import { validGstin } from "@/lib/invoice-particulars";
 import { GST_STATES } from "@/lib/gst-state-codes";
+import { createManagedLinkForCustomer } from "@/lib/managed-telegram-link";
 
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -20,6 +21,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ path: s
   try {
     const body = await readBizBody(req);
     if (path.length !== 1) return json({ error: "Not found." }, 404);
+    if (path[0] === "telegram-link") {
+      const input = body as { partnerRef?: unknown; kind?: unknown };
+      const partnerRef = partnerRefSchema.parse(input.partnerRef);
+      if (input.kind !== "personal" && input.kind !== "group") return bad();
+      const connection = await prisma.bizFlowConnection.findUnique({ where: { partnerRef },
+        include: { customer: { select: { isActive: true, managedOperations: true } } } });
+      if (!connection?.customerId || connection.status !== "ACTIVE" || !connection.customer?.isActive || !connection.customer.managedOperations)
+        return json({ error: "Service is not active." }, 409);
+      try { return json(await createManagedLinkForCustomer(connection.customerId, input.kind)); }
+      catch { return json({ error: "Telegram is unavailable. Contact AN Logistics." }, 503); }
+    }
     if (path[0] === "activate") {
       const d = activationSchema.parse(body);
       if (d.gstin && !validGstin(d.gstin)) return bad();
@@ -158,6 +170,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
   }
   const awb = new URL(req.url).searchParams.get("awb")?.trim().toUpperCase();
   if (awb && !/^[A-Z0-9_-]{3,80}$/.test(awb)) return bad();
+  const telegramLink = await prisma.managedTelegramLink.findUnique({ where: { customerId: connection.customerId }, select: { chatId: true } });
   const [locations, requests, invoices, shipments] = await Promise.all([
     prisma.customerLocation.findMany({ where: { customerId: connection.customerId }, orderBy: { code: "asc" } }),
     prisma.bizFlowRequest.findMany({ where: { partnerRef: parsed.data }, orderBy: { createdAt: "desc" }, take: 100, include: {
@@ -170,7 +183,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
         documents: { orderBy: { createdAt: "desc" }, select: { id: true, name: true } } } }),
   ]);
   const client = connection.customer;
-  return json({ status: "ACTIVE", logisticsId: client?.logisticsId, billing: client ? { name: client.billingName, address: client.billingAddress,
+  return json({ status: "ACTIVE", telegramLinked: Boolean(telegramLink?.chatId), logisticsId: client?.logisticsId, billing: client ? { name: client.billingName, address: client.billingAddress,
     state: client.billingState, email: client.billingEmail, gstin: client.gstin, phone: client.phone } : null,
     locations: locations.map(l => ({ ...bizLocationSnapshot(l), pickupEnabled: l.pickupEnabled, deliveryEnabled: l.deliveryEnabled })),
     requests: requests.map(r => ({ id: r.requestId, status: r.request.status, createdAt: r.createdAt, awb: r.request.shipment?.awb ?? null,

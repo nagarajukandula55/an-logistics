@@ -9,6 +9,11 @@ function bizFlowOrigin() {
 
 export async function managedNotificationContent(item: { customerId: string; eventKey: string; message: string; audience: string }, origin: string) {
   const [event, id, state] = item.eventKey.split(":");
+  if (event === "telegram-inbound" && item.audience === "OPS") {
+    const entry = await prisma.managedTelegramMessage.findFirst({ where: { id, customerId: item.customerId }, select: { customer: { select: { name: true, logisticsId: true } } } });
+    return { subject: "AN Logistics Telegram message", message: entry ? `New Telegram message from ${entry.customer.name} (${entry.customer.logisticsId}).` : item.message,
+      url: `${origin}/telegram-inbox?customer=${encodeURIComponent(item.customerId)}` };
+  }
   if (item.audience === "OPS" && event === "request") {
     const request = await prisma.managedBookingRequest.findFirst({ where: { id, customerId: item.customerId }, select: { customer: { select: { name: true, logisticsId: true } } } });
     return { subject: "AN Logistics booking request", message: request ? `New booking request from ${request.customer.name} (${request.customer.logisticsId}).` : item.message,

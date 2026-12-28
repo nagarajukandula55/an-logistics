@@ -46,7 +46,7 @@ function NavLinks({ links, collapsed }: { links: typeof LINKS; collapsed: boolea
 
 export function AppNav({ userName, role, internal, accountingReviewer }: { userName: string; role: string; internal: boolean; accountingReviewer: boolean }) {
   const [collapsed, setCollapsed] = useState(false);
-  const operationsLinks = internal && canManageClientOperations(role) ? [{ href: "/booking-requests", label: "Booking requests", icon: Files }, { href: "/client-operations", label: "Managed clients", icon: Building2 }] : [];
+  const operationsLinks = internal && canManageClientOperations(role) ? [{ href: "/booking-requests", label: "Booking requests", icon: Files }, { href: "/telegram-inbox", label: "Telegram inbox", icon: Send }, { href: "/client-operations", label: "Managed clients", icon: Building2 }] : [];
   const accountingLinks = accountingReviewer ? [{ href: "/accounting-invoice-review", label: "Accounting invoice review", icon: Receipt }] : [];
   const allLinks = role === "ADMIN" ? [...LINKS, ...operationsLinks, ...accountingLinks, ...ADMIN_LINKS, ...SETTINGS_LINKS] : [...LINKS, ...operationsLinks, ...accountingLinks];
   return <>

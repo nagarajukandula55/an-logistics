@@ -33,6 +33,7 @@ import { handleManagedTelegram } from "@/lib/managed-telegram";
 type TelegramUpdate = {
   update_id: number;
   message?: {
+    message_id: number;
     chat: { id: number; type: string; title?: string };
     text?: string;
   };
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
   const chatId = String(message.chat.id);
   const isGroup = message.chat.type === "group" || message.chat.type === "supergroup";
   const text = message.text.trim();
-  if (await handleManagedTelegram(chatId, message.chat.type, message.chat.title, text)) return NextResponse.json({ ok: true });
+  if (await handleManagedTelegram(chatId, message.chat.type, message.chat.title, text, message.message_id)) return NextResponse.json({ ok: true });
 
   const startMatch = text.match(/^\/start(?:@\S+)?(?:\s+(\S+))?/);
   if (startMatch) {

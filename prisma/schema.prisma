@@ -190,6 +190,7 @@ model Customer {
   managedRate           ManagedRate?
   managedInvoices       ManagedInvoice[]
   managedTelegram       ManagedTelegramLink?
+  managedTelegramMessages ManagedTelegramMessage[]
   managedNotifications  ManagedNotification[]
   managedOperations     Boolean             @default(false)
   locations             CustomerLocation[]
@@ -376,6 +377,20 @@ model ManagedTelegramLink {
   pendingKind   String?
   expiresAt     DateTime?
   updatedAt     DateTime @updatedAt
+}
+
+model ManagedTelegramMessage {
+  id                String @id @default(cuid())
+  customerId        String
+  customer          Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  chatId            String
+  telegramMessageId String?
+  direction         String
+  text              String
+  deliveryStatus    String
+  createdAt         DateTime @default(now())
+  @@unique([chatId, telegramMessageId])
+  @@index([customerId, createdAt])
 }
 
 model ManagedNotification {
