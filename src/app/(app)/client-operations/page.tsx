@@ -38,6 +38,7 @@ export default async function ClientOperationsPage({ searchParams }: { searchPar
   return <div className="mx-auto max-w-6xl space-y-6">
     <header><p className="eyebrow">Operations</p><h1 className="h-page">Managed clients</h1><p className="mt-2 text-sm text-ink-2">Manage existing clients, locations, DTDC spreadsheets and booking requests without the signed-agreement workflow.</p></header>
     {isAdmin && <Link href="/biz-flow-partners" className="text-accent underline">My Biz Flow partner approvals</Link>}
+    <Link href="/booking-requests" className="text-accent underline">Open all booking requests</Link>
     {isAdmin && !!pendingExternal.length && <section className="rounded-card border border-border bg-surface p-5 space-y-4"><h2 className="h-section">External partner registrations</h2>
       {pendingExternal.map(r => { const data = activationSchema.safeParse(r.submittedData); return <article key={r.id} className="border-t border-border pt-3 space-y-2">
         <p><strong>{r.sourceSystem} / {r.externalReference}</strong> · {r.requestedLogisticsId || r.customer?.logisticsId || "Pending"}</p>
@@ -58,7 +59,7 @@ export default async function ClientOperationsPage({ searchParams }: { searchPar
         <EditManagedClient key={customer.id} customer={customer} stateCode={Object.entries(GST_STATES).find(([, name]) => name === customer.billingState)?.[0] ?? ""}/></section>}
       {isAdmin && !!portalInvites.length && <section className="rounded-card border border-border bg-surface p-5 space-y-3"><h2 className="h-section">First-login invitations</h2>
         {portalInvites.map(i => <div key={i.id}><p>{i.email} · {i.portalInviteStatus}</p><PortalInviteRetry customerId={customer.id} userId={i.id}/></div>)}</section>}
-      <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Import DTDC data</h2><ManagedImportForm customerId={customer.id}/>
+      <section id="import-dtdc" className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Import DTDC data</h2><ManagedImportForm customerId={customer.id}/>
         <div className="mt-3 flex gap-4 text-sm text-accent underline"><a href="/templates/dtdc-bookings.csv" download>Booking template</a><a href="/templates/dtdc-tracking.csv" download>Tracking template</a></div></section>
       <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Booking requests</h2>
         {!requests.length && <p className="text-sm text-ink-2">No requests yet.</p>}

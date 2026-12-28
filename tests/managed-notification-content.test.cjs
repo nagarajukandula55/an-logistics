@@ -28,3 +28,13 @@ test('batch tracking sends one portal link and rejects insecure My Biz Flow orig
   assert.equal(result.url, 'https://logistics.example.com/portal/managed');
   assert.equal(result.message, '3 updated');
 });
+
+test('attachment notifications resolve the document only within the customer account', async () => {
+  let query;
+  const api = load({ managedShipmentDocument: { findFirst: async q => { query = q; return { name: 'POD.pdf', shipment: { awb: 'ABC123' } }; } },
+    bizFlowConnection: { findFirst: async () => null } });
+  const result = await api.managedNotificationContent({ customerId: 'c1', eventKey: 'document-attachment:d1:attempt', audience: 'CUSTOMER', message: '' }, 'https://logistics.example.com');
+  assert.equal(query.where.id, 'd1');
+  assert.equal(query.where.shipment.customerId, 'c1');
+  assert.match(result.message, /POD.pdf.*ABC123/);
+});

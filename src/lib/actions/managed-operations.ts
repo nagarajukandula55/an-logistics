@@ -13,7 +13,7 @@ import { requireManagedOperations } from "@/lib/managed-access";
 import { requireCustomerSession } from "@/lib/customer-session";
 import { importDate, readManagedImport, mapManagedColumns } from "@/lib/managed-import";
 import { packageMeasurementsSchema } from "@/lib/package-measurements";
-import { queueManagedEvent } from "@/lib/managed-notifications";
+import { dispatchManagedNotifications, queueManagedEvent } from "@/lib/managed-notifications";
 import { bookingMetaSchema, parseBookingMetaForm, parseShipmentContentsForm, insurancePremiumPaisa, isLocationId } from "@/lib/biz-flow-integration";
 import { preparePortalInvite, deliverPortalInvite } from "@/lib/portal-invites";
 
@@ -32,10 +32,23 @@ function sameAddress(a: unknown, b: unknown) {
   const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
   return ["code", "address", "city", "pincode", "contactName", "contactPhone"].every(key => (left[key] ?? null) === (right[key] ?? null));
 }
-function refresh() { revalidatePath("/client-operations"); revalidatePath("/portal/managed"); }
+function refresh() { revalidatePath("/client-operations"); revalidatePath("/booking-requests"); revalidatePath("/portal/managed"); }
 function failure(error: unknown): ManagedState {
   if (error instanceof Error && error.name.startsWith("Prisma")) return { ok: false, error: "The database request failed. Check the records and try again." };
   return { ok: false, error: error instanceof Error ? error.message : "Unable to complete the request." };
+}
+
+async function deliverDocumentNotification(notificationId: string, delivery: string): Promise<ManagedState> {
+  try {
+    await dispatchManagedNotifications(1, notificationId);
+    const notification = await prisma.managedNotification.findUnique({ where: { id: notificationId }, select: { status: true, lastError: true } });
+    refresh();
+    return notification?.status === "SENT" ? { ok: true, message: `Document sent by ${delivery.toLowerCase()}.` }
+      : { ok: true, error: `Document saved. Delivery ${notification?.status ?? "unconfirmed"}: ${notification?.lastError ?? "Check the notification queue before retrying."}` };
+  } catch {
+    refresh();
+    return { ok: true, message: "Document saved. Delivery is pending or unconfirmed. Check the notification queue before retrying." };
+  }
 }
 
 export async function saveManagedCustomerAction(_: ManagedState, form: FormData): Promise<ManagedState> {
@@ -324,6 +337,7 @@ export async function uploadManagedDocumentAction(_: ManagedState, form: FormDat
   try {
     const customerId = id.parse(form.get("customerId")), awb = awbSchema.parse(form.get("awb"));
     const file = form.get("file");
+    const delivery = z.enum(["QUEUE", "EMAIL", "TELEGRAM"]).parse(form.get("delivery") || "QUEUE");
     if (!(file instanceof File) || !file.size || file.size > 4 * 1024 * 1024) throw new Error("Choose a document up to 4 MB.");
     const bytes = Buffer.from(await file.arrayBuffer());
     const mimeType = bytes.subarray(0, 5).toString() === "%PDF-" ? "application/pdf" : bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? "image/jpeg" : bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) ? "image/png" : null;
@@ -331,11 +345,34 @@ export async function uploadManagedDocumentAction(_: ManagedState, form: FormDat
     const shipment = await prisma.managedShipment.findFirst({ where: { awb, customerId, customer: { managedOperations: true } }, select: { id: true } });
     if (!shipment) throw new Error("Shipment not found for this client.");
     const name = file.name.replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 120) || "document";
-    await prisma.$transaction(async tx => {
+    const notificationId = await prisma.$transaction(async tx => {
       const doc = await tx.managedShipmentDocument.create({ data: { shipmentId: shipment.id, name, mimeType, bytes } });
+      if (delivery !== "QUEUE") {
+        const notification = await tx.managedNotification.create({ data: { customerId, eventKey: `document-attachment:${doc.id}`,
+          channel: delivery, audience: "CUSTOMER", message: "A shipment document is available." }, select: { id: true } });
+        return notification.id;
+      }
       await queueManagedEvent(tx, customerId, `document:${doc.id}`, "DOCUMENT");
+      return null;
     });
+    if (notificationId) {
+      return deliverDocumentNotification(notificationId, delivery);
+    }
     refresh(); return { ok: true, message: "Document shared with the customer." };
+  } catch (error) { return failure(error); }
+}
+
+export async function sendSavedManagedDocumentAction(_: ManagedState, form: FormData): Promise<ManagedState> {
+  await requireManagedOperations();
+  try {
+    const customerId = id.parse(form.get("customerId")), documentId = id.parse(form.get("documentId"));
+    const delivery = z.enum(["EMAIL", "TELEGRAM"]).parse(form.get("delivery"));
+    const doc = await prisma.managedShipmentDocument.findFirst({ where: { id: documentId,
+      shipment: { customerId, customer: { managedOperations: true, isActive: true } } }, select: { id: true } });
+    if (!doc) throw new Error("Document not found for this client.");
+    const notification = await prisma.managedNotification.create({ data: { customerId, eventKey: `document-attachment:${doc.id}:${randomBytes(12).toString("hex")}`,
+      channel: delivery, audience: "CUSTOMER", message: "A shipment document is available." }, select: { id: true } });
+    return deliverDocumentNotification(notification.id, delivery);
   } catch (error) { return failure(error); }
 }
 

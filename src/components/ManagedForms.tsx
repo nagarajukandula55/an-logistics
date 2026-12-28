@@ -3,7 +3,7 @@
 import { useActionState, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Select } from "@/components/ui/Field";
-import { saveManagedCustomerAction, updateManagedClientAction, saveLocationAction, provisionManagedLoginAction, resendPortalInviteAction, previewManagedImportAction, commitManagedImportAction, inspectManagedImportAction, requestManagedBookingAction, confirmManagedRequestAction, reviewManagedGoodsAction, uploadManagedDocumentAction, correctManagedMeasurementsAction, type ManagedState } from "@/lib/actions/managed-operations";
+import { saveManagedCustomerAction, updateManagedClientAction, saveLocationAction, provisionManagedLoginAction, resendPortalInviteAction, previewManagedImportAction, commitManagedImportAction, inspectManagedImportAction, requestManagedBookingAction, confirmManagedRequestAction, reviewManagedGoodsAction, uploadManagedDocumentAction, sendSavedManagedDocumentAction, correctManagedMeasurementsAction, type ManagedState } from "@/lib/actions/managed-operations";
 import { managedImportFields } from "@/lib/managed-import-fields";
 
 const initial: ManagedState = { ok: false };
@@ -124,6 +124,20 @@ export function ReviewManagedGoods({ requestId }: { requestId: string }) {
 }
 export function ShareDocument({ customerId }: { customerId: string }) {
   return <ActionForm action={uploadManagedDocumentAction} label="Share document"><CustomerId id={customerId}/><Field label="Shipment AWB"><Input name="awb" required/></Field><Field label="PDF, PNG or JPEG, up to 4 MB"><Input name="file" type="file" accept="application/pdf,image/png,image/jpeg" required/></Field></ActionForm>;
+}
+
+export function BookingDocuments({ customerId, awb, documents }: { customerId: string; awb: string; documents: { id: string; name: string }[] }) {
+  const channel = <Field label="Send to client via"><Select name="delivery" required><option value="EMAIL">Email attachment</option><option value="TELEGRAM">Telegram attachment</option></Select></Field>;
+  return <div className="space-y-3 rounded-card border border-border p-3">
+    <h3 className="font-semibold">Share documents · {awb}</h3>
+    <ActionForm action={uploadManagedDocumentAction} label="Upload and send"><CustomerId id={customerId}/><input type="hidden" name="awb" value={awb}/>
+      <Field label="PDF, PNG or JPEG, up to 4 MB"><Input name="file" type="file" accept="application/pdf,image/png,image/jpeg" required/></Field>{channel}
+    </ActionForm>
+    {!!documents.length && <ActionForm action={sendSavedManagedDocumentAction} label="Send saved document"><CustomerId id={customerId}/>
+      <Field label="Saved document"><Select name="documentId" required>{documents.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></Field>{channel}
+    </ActionForm>}
+    <p className="text-xs text-ink-2">Email uses the saved client address. Telegram requires a linked client chat.</p>
+  </div>;
 }
 export function CorrectMeasurements({ customerId }: { customerId: string }) {
   return <ActionForm action={correctManagedMeasurementsAction} label="Update measurements"><CustomerId id={customerId}/>

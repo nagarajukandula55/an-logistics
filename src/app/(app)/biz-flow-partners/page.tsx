@@ -32,7 +32,7 @@ export default async function BizFlowPartners({ searchParams }: { searchParams: 
             (s.status === "RTO" ? !!r.approvedRtoPaisa : !r.approvedRtoPaisa),
           insurancePaisa: r.request.restrictedGoodsClear ? r.request.insurancePremiumPaisa : null, insuranceRequired: r.request.insuranceRequired }];
       });
-      return <section key={c.partnerRef} className="rounded-card border border-border bg-surface p-5">
+      return <section key={c.partnerRef} id={`partner-${c.partnerRef}`} className="rounded-card border border-border bg-surface p-5">
         <h2 className="h-section">{c.businessName} · {c.status}</h2><p className="text-sm">{c.partnerRef} · {c.contactEmail} · {c.contactPhone}</p>
         <p className="text-sm">Logistics ID · {c.customer?.logisticsId ?? c.requestedLogisticsId ?? "Pending"}{c.requestedLogisticsId && c.status === "PENDING" && " (requested link, awaiting verification)"}</p>
         <p className="text-sm">Billing address {c.billingAddress} {c.gstin && `· GSTIN ${c.gstin}`}</p>

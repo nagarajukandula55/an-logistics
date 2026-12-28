@@ -28,7 +28,7 @@ export async function managedNotificationContent(item: { customerId: string; eve
       const rupees = (p: number) => `₹${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
       message = `AWB ${awb}: approved charges ${rupees(quote.approvedAmountPaisa)}, GST ${rupees(tax)}, total ${rupees(quote.approvedAmountPaisa + tax)}.`;
     }
-  } else if (event === "document") {
+  } else if (event === "document" || event === "document-attachment") {
     const doc = await prisma.managedShipmentDocument.findFirst({ where: { id, shipment: { customerId: item.customerId } }, select: { name: true, shipment: { select: { awb: true } } } });
     awb = doc?.shipment.awb; subject = "AN Logistics shipment document";
     if (doc) message = `Document ${doc.name} is available for AWB ${awb}.`;

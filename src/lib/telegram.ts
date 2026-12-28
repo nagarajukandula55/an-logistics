@@ -151,7 +151,7 @@ export async function sendTelegramDocumentBytes(chatId: string, bytes: ArrayBuff
     form.append("chat_id", chatId);
     form.append("document", new Blob([bytes], { type: mimeType }), filename);
     if (caption) { form.append("caption", caption); form.append("parse_mode", "HTML"); }
-    const response = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, { method: "POST", body: form });
+    const response = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, { method: "POST", body: form, signal: AbortSignal.timeout(15000) });
     const result = await response.json().catch(() => null) as { ok?: boolean; description?: string } | null;
     if (!response.ok || !result?.ok) {
       console.error(`[telegram] sendDocument upload failed for chat ${chatId}: ${response.status} ${result?.description ?? "unknown Telegram API error"}`);
