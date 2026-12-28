@@ -21,6 +21,7 @@ function setup(overrides = {}) {
   const calls = [], updates = [];
   const prisma = { managedInvoice: { findUnique: async () => ({ ...invoice, accountingInvoiceId: "acc1" }),
     updateMany: async q => { updates.push(q); return { count: 1 }; } } };
+  prisma.$transaction = async fn => fn(prisma);
   const fetch = async (url, options) => {
     calls.push({ url: String(url), options });
     const path = new URL(url).pathname;
@@ -32,7 +33,7 @@ function setup(overrides = {}) {
     return { ok: true, json: async () => body };
   };
   const api = load("any-pay-accounting", { "server-only": {}, "@/lib/prisma": { prisma },
-    "@/lib/gst-state-codes": states, "@/lib/any-pay-validation": validation },
+    "@/lib/gst-state-codes": states, "@/lib/any-pay-validation": validation, "@/lib/managed-notifications": { queueManagedEvent: async () => {} } },
     { fetch, process: { env: { AN_ACCOUNTING_URL: "https://accounts.example.com", AN_ACCOUNTING_API_KEY: "secret", AN_ACCOUNTING_BUSINESS_ID: "business" } } });
   return { api, calls, updates };
 }

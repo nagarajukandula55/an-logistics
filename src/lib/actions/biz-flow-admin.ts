@@ -6,11 +6,13 @@ import { prisma } from "@/lib/prisma";
 import { requireOnboardingAdmin } from "@/lib/onboarding";
 import { activationSchema, bookingMetaSchema, insurancePremiumPaisa, parseBookingMetaForm, parseShipmentContentsForm, partnerRefSchema, shipmentContentsSchema } from "@/lib/biz-flow-integration";
 import { MLB_ZONES, loadMlbMatrices, mlbPickupZone, mlbQuote } from "@/lib/biz-flow-mlb-pricing";
-import { calculateVolumetricWeight, dtdcVolumetricDivisor } from "@/lib/volumetric-weight";
+import { dtdcVolumetricDivisor } from "@/lib/volumetric-weight";
+import { boxWeights, storedBoxes } from "@/lib/shipment-boxes";
 import { GST_STATES } from "@/lib/gst-state-codes";
 import { validGstin } from "@/lib/invoice-particulars";
 import { preparePortalInvite, deliverPortalInvite } from "@/lib/portal-invites";
 import { queueManagedEvent } from "@/lib/managed-notifications";
+import { isInstantRequest } from "@/lib/managed-billing-mode";
 
 export type BizAdminState = { ok: boolean; message?: string };
 export async function saveBizFlowContentsAction(_: BizAdminState, form: FormData): Promise<BizAdminState> {
@@ -58,11 +60,12 @@ export async function manageBizFlowAction(_: BizAdminState, form: FormData): Pro
           billingStateCode = Object.entries(GST_STATES).find(([, name]) => name === target.billingState)?.[0] ?? "";
           if (!billingStateCode || !target.billingName || !target.billingAddress || !target.billingEmail)
             throw new Error("Complete the existing Logistics billing record before linking.");
-          customer = await tx.customer.update({ where: { id: target.id }, data: { phone: target.phone || d.contactPhone } });
+          customer = await tx.customer.update({ where: { id: target.id }, data: { phone: target.phone || d.contactPhone,
+            ...(target.managedBillingCycle !== "PER_SHIPMENT" ? { managedBillingCycle: "PER_SHIPMENT", managedBillingCutoverAt: new Date() } : {}) } });
         } else {
           const data = { name: d.businessName, billingName: d.businessName, billingAddress: d.billingAddress, billingState: GST_STATES[d.billingStateCode],
             email: d.contactEmail, billingEmail: d.billingEmail || d.contactEmail, phone: d.contactPhone, gstin: d.gstin, tenantId, kind: "BUSINESS" as const,
-            isActive: true, managedOperations: true, sourceSystem: "MY_BIZ_FLOW", sourceReference: partnerRef };
+            isActive: true, managedOperations: true, managedBillingCycle: "PER_SHIPMENT" as const, sourceSystem: "MY_BIZ_FLOW", sourceReference: partnerRef };
           customer = c.customerId ? await tx.customer.update({ where: { id: c.customerId }, data }) : await tx.customer.create({ data });
           for (const l of d.locations) {
             const values = { ...l, contactName: l.contactName || null, contactPhone: l.contactPhone || null };
@@ -121,18 +124,21 @@ export async function approveBizFlowQuoteAction(_: BizAdminState, form: FormData
     const extras = Math.round(Number(d.extraRupees) * 100);
     if (extras && (!d.extraReason || form.get("extrasAgreed") !== "yes")) throw new Error("Record the charge reason and partner agreement.");
     await prisma.$transaction(async tx => {
-      const c = await tx.bizFlowConnection.findUnique({ where: { partnerRef: d.partnerRef } });
-      const r = await tx.bizFlowRequest.findFirst({ where: { partnerRef: d.partnerRef, requestId: d.requestId }, include: { request: { include: { shipment: { include: { invoiceLine: true } }, location: true } } } });
+      const c = await tx.bizFlowConnection.findUnique({ where: { partnerRef: d.partnerRef }, include: { customer: true } });
+      const r = await tx.bizFlowRequest.findFirst({ where: { partnerRef: d.partnerRef, requestId: d.requestId }, include: { request: { include: { shipment: { include: { invoiceLine: true } }, location: true, prepaymentLine: true } } } });
       const s = r?.request.shipment;
-      if (!c?.customerId || c.status !== "ACTIVE" || c.taxBasisPoints == null || !r || !s || s.invoiceLine ||
-          s.customerId !== c.customerId || !s.weightKg || !s.lengthCm || !s.breadthCm || !s.heightCm) throw new Error("A confirmed, unbilled shipment with measurements and tax terms is required.");
-      const snapshot = s.pickupSnapshot as { pincode?: string; state?: string | null } | null;
+      const prepaid = !!c?.customer && !!r && isInstantRequest(c.customer, r.request.createdAt) && r.request.status === "REQUESTED";
+      if (!c?.customerId || c.status !== "ACTIVE" || c.taxBasisPoints == null || !r || r.request.prepaymentLine ||
+          (prepaid ? r.request.customerId !== c.customerId : !s || !!s.invoiceLine || s.customerId !== c.customerId))
+        throw new Error("An unbilled shipment or open instant-payment request is required.");
+      const measured = prepaid ? r.request : s!;
+      const snapshot = measured.pickupSnapshot as { pincode?: string; state?: string | null } | null;
       const zone = mlbPickupZone(snapshot?.pincode ?? r.request.location.pincode, c.mlbZoneOverrides, snapshot?.state ?? r.request.location.state).zone;
       if (!zone) throw new Error("Confirm the pickup zone first.");
       const divisor = dtdcVolumetricDivisor(d.service);
-      const kg = calculateVolumetricWeight({ actualWeightKg: s.weightKg, lengthCm: s.lengthCm, widthCm: s.breadthCm, heightCm: s.heightCm, divisor }).chargeableWeightKg;
+      const kg = boxWeights(storedBoxes(measured), divisor).chargeableKg;
       const q = mlbQuote(zone, d.service, d.lane, kg, await loadMlbMatrices(tx));
-      const rto = s.status === "RTO" ? q.amountPaisa : 0;
+      const rto = !prepaid && s?.status === "RTO" ? q.amountPaisa : 0;
       if (rto && form.get("rtoAgreed") !== "yes") throw new Error("Confirm the return charge with the partner.");
       const contents = shipmentContentsSchema.safeParse({ packedItems: r.request.packedItems, declaredValuePaisa: r.request.declaredValuePaisa, insuranceRequired: r.request.insuranceRequired });
       if (!contents.success || !bookingMetaSchema.safeParse(r.request.bookingMeta).success || !r.request.restrictedGoodsClear || !r.request.goodsReviewedAt) throw new Error("Confirm booking details and complete the prohibited-goods review first.");

@@ -6,13 +6,14 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 function load(prisma, customerId = 'client-a') {
+  prisma.managedInvoiceLine ??= { findUnique: async () => null };
   const cache = {};
   function loadLibrary(name) {
     if (cache[name]) return cache[name].exports;
     const mod = cache[name] = { exports: {} };
     const source = fs.readFileSync(path.join(__dirname, '../src/lib', name + '.ts'), 'utf8');
     const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-    vm.runInNewContext(code, { module: mod, exports: mod.exports, require: n => n.startsWith('./') ? loadLibrary(n.slice(2)) : require(n), Buffer, process, Date });
+    vm.runInNewContext(code, { module: mod, exports: mod.exports, require: n => n.startsWith('./') ? loadLibrary(n.slice(2)) : n.startsWith('@/lib/') ? loadLibrary(n.slice(6)) : require(n), Buffer, process, Date });
     return mod.exports;
   }
   const module = { exports: {} };
@@ -32,6 +33,7 @@ function load(prisma, customerId = 'client-a') {
     '@/lib/customer-session': { requireCustomerSession: async () => ({ customerId }) },
     '@/lib/portal-invites': { preparePortalInvite: async () => null, deliverPortalInvite: async () => 'EXISTING' },
     '@/lib/managed-document-storage': { storeShipmentDocument: async () => 'drive-file' },
+    '@/lib/any-pay-accounting': { syncAnyPay: async () => {} },
     'next/cache': { revalidatePath() {} },
   };
   vm.runInNewContext(code, { module, exports: module.exports, require: name => mocks[name] ?? (name.startsWith('@/lib/') ? loadLibrary(name.slice(6)) : require(name)), FormData, File, Buffer, Date, process, console });
@@ -58,6 +60,30 @@ test('confirmation requires an AWB belonging to the same client and location', a
   const actions = load({ $transaction: async fn => fn(tx) });
   const result = await actions.confirmManagedRequestAction({}, form({ requestId: 'r', awb: 'abc123' }));
   assert.equal(result.ok, false); assert.equal(query.where.customerId_awb.customerId, 'client-a'); assert.equal(query.where.customerId_awb.awb, 'ABC123'); assert.equal(updated, false);
+});
+test('instant booking cannot be confirmed without a paid invoice', async () => {
+  let shipmentRead = false;
+  const tx = {
+    managedBookingRequest: { findUnique: async () => ({ id: 'r', customerId: 'client-a', status: 'REQUESTED',
+      customer: { managedBillingCycle: 'PER_SHIPMENT' }, prepaymentLine: { invoice: { status: 'ISSUED' } } }) },
+    managedShipment: { findUnique: async () => { shipmentRead = true; } },
+  };
+  const actions = load({ $transaction: async fn => fn(tx) });
+  const result = await actions.confirmManagedRequestAction({}, form({ requestId: 'r', awb: 'ABC123' }));
+  assert.equal(result.ok, false); assert.match(result.error, /Verified payment/); assert.equal(shipmentRead, false);
+});
+test('paid instant invoice is linked to the confirmed shipment', async () => {
+  let linked;
+  const tx = {
+    managedBookingRequest: { findUnique: async () => ({ id: 'r', customerId: 'client-a', locationId: 'loc-a', status: 'REQUESTED',
+      customer: { managedBillingCycle: 'PER_SHIPMENT' }, prepaymentLine: { id: 'line', invoice: { status: 'PAID' } },
+      restrictedGoodsClear: true, goodsReviewedAt: new Date() }), updateMany: async () => ({ count: 1 }) },
+    managedShipment: { findUnique: async () => ({ id: 'shipment', locationId: 'loc-a' }) },
+    managedInvoiceLine: { update: async q => { linked = q; } },
+  };
+  const actions = load({ $transaction: async fn => fn(tx) });
+  const result = await actions.confirmManagedRequestAction({}, form({ requestId: 'r', awb: 'ABC123' }));
+  assert.equal(result.ok, true); assert.equal(linked.where.id, 'line'); assert.equal(linked.data.shipmentId, 'shipment');
 });
 
 test('booking requests snapshot both saved locations and reject foreign delivery addresses', async () => {

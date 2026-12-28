@@ -2,10 +2,11 @@
 import { useActionState, useState } from "react";
 import { approveBizFlowQuoteAction, manageBizFlowAction, saveBizFlowContentsAction, setBizFlowZoneAction } from "@/lib/actions/biz-flow-admin";
 import { quoteMlbCard, type MlbSellService } from "@/lib/mlb-card-quote";
-import { calculateVolumetricWeight, dtdcVolumetricDivisor } from "@/lib/volumetric-weight";
+import { dtdcVolumetricDivisor } from "@/lib/volumetric-weight";
+import { boxWeights, type ShipmentBox } from "@/lib/shipment-boxes";
 
 type Zone = { code: string; pincode: string; state: string | null; zone: string | null; suggestedZone: string | null; automaticSouth: boolean };
-type RequestQuote = { id: string; awb: string; zone: string | null; weightKg: number; lengthCm: number; breadthCm: number; heightCm: number; approved: boolean; insurancePaisa: number | null; insuranceRequired: boolean | null; rto: boolean };
+type RequestQuote = { id: string; awb: string; zone: string | null; boxes: ShipmentBox[]; approved: boolean; insurancePaisa: number | null; insuranceRequired: boolean | null; rto: boolean };
 const input = "rounded border border-border bg-surface p-2 text-sm";
 export function BizFlowTerms({ partnerRef, tax, days }: { partnerRef: string; tax: number | null; days: number | null }) {
   const [s, action, pending] = useActionState(manageBizFlowAction, { ok: false });
@@ -35,13 +36,14 @@ function QuoteForm({ partnerRef, request, cards }: { partnerRef: string; request
   const [extra, setExtra] = useState("0");
   const card = cards.find(c => c.zone === request.zone)?.services.find(c => c.service === service);
   const lanes = [...new Set(card?.rows.map(r => r.lane) ?? [])];
-  const kg = calculateVolumetricWeight({ actualWeightKg: request.weightKg, lengthCm: request.lengthCm, widthCm: request.breadthCm,
-    heightCm: request.heightCm, divisor: dtdcVolumetricDivisor(service) }).chargeableWeightKg;
+  const weights = boxWeights(request.boxes, dtdcVolumetricDivisor(service));
+  const kg = weights.chargeableKg;
   let price: number | null = null;
   try { if (lane) price = quoteMlbCard(card, lane, kg).amountPaisa; } catch {}
   return <form action={action} className="mt-3 space-y-2 border-t border-border pt-3 text-sm">
     <input type="hidden" name="partnerRef" value={partnerRef}/><input type="hidden" name="requestId" value={request.id}/>
     <strong>{request.awb} · {kg} chargeable kg · {request.zone ?? "Zone pending"} {request.approved && "· Quote approved"}</strong>
+    <p>{request.boxes.length} box(es) · Actual {weights.actualKg} kg · Volumetric {weights.volumetricKg} kg</p>
     {request.zone && <><div className="flex flex-wrap gap-2">
       <select className={input} name="service" value={service} onChange={e => { setService(e.target.value); setLane(""); }}>
         {["EXPRESS","AIR_CARGO","SURFACE_CARGO"].map(v => <option key={v}>{v}</option>)}</select>

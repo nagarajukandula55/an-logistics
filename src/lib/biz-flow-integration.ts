@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { boxesSchema } from "@/lib/shipment-boxes";
 import { validGstState } from "./gst-state-codes";
 
 export function bizFlowAuthorized(header: string | null) {
@@ -61,6 +62,7 @@ export function parseShipmentContentsForm(form: FormData) {
   return shipmentContentsSchema.parse({ packedItems, declaredValuePaisa: Math.round(Number(value) * 100), insuranceRequired: insurance === "yes" });
 }
 export const bizBookingSchema = z.object({
+  boxes: boxesSchema.optional(),
   restrictedGoodsClear: z.literal(true),
   bookingMeta: bookingMetaSchema,
   partnerRef: partnerRefSchema, externalRef: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/),

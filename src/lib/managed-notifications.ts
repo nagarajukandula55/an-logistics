@@ -8,7 +8,7 @@ import { escapeNotificationHtml, managedNotificationContent } from "@/lib/manage
 import { readShipmentDocument } from "@/lib/managed-document-storage";
 import { downloadFileFromGoogleDrive } from "@/lib/google-drive";
 
-type Event = "REQUESTED" | "CONFIRMED" | "QUOTE" | "DOCUMENT" | "TRACKING" | "INVOICE";
+type Event = "REQUESTED" | "CONFIRMED" | "QUOTE" | "DOCUMENT" | "TRACKING" | "INVOICE" | "PAYMENT";
 const messages: Record<Event, string> = {
   REQUESTED: "A booking request was received.",
   CONFIRMED: "Your booking has been confirmed.",
@@ -16,6 +16,7 @@ const messages: Record<Event, string> = {
   DOCUMENT: "A shipment document is available.",
   TRACKING: "A shipment tracking update is available.",
   INVOICE: "An invoice is available.",
+  PAYMENT: "Your payment has been verified.",
 };
 export async function queueManagedEvent(tx: Prisma.TransactionClient, customerId: string, key: string, event: Event, message = messages[event]) {
   const channels = event === "REQUESTED"
@@ -48,7 +49,7 @@ export async function dispatchManagedNotifications(limit = 25, notificationId?: 
       else if (attachmentId && !attachment) lastError = "Document not found for this customer.";
       else if (pdfInvoiceId && !pdfInvoice?.invoicePdfDriveFileId) lastError = "Invoice PDF not found for this customer.";
       else if (item.channel === "EMAIL" && ["CUSTOMER", "OPS"].includes(item.audience)) {
-        const invoiceId = item.eventKey.startsWith("invoice:") || pdfInvoiceId ? item.eventKey.split(":")[1] : null;
+        const invoiceId = item.eventKey.startsWith("invoice:") || item.eventKey.startsWith("payment:") || pdfInvoiceId ? item.eventKey.split(":")[1] : null;
         const invoice = invoiceId ? await prisma.managedInvoice.findFirst({ where: { id: invoiceId, customerId: item.customerId, status: { in: ["ISSUED", "PAID"] } }, select: { billTo: true } }) : null;
         const billingEmail = invoice?.billTo && typeof invoice.billTo === "object" && !Array.isArray(invoice.billTo) ? invoice.billTo.email : null;
         const to = item.audience === "OPS" ? process.env.MANAGED_OPS_EMAIL || process.env.AGREEMENTS_NOTIFY_EMAIL

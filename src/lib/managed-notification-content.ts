@@ -43,6 +43,10 @@ export async function managedNotificationContent(item: { customerId: string; eve
     if (awb && state) message = `AWB ${awb} · ${state.replaceAll("_", " ")}.`;
   } else if (event === "tracking-batch") {
     subject = "AN Logistics daily tracking updates";
+  } else if (event === "payment") {
+    const invoice = await prisma.managedInvoice.findFirst({ where: { id, customerId: item.customerId, status: "PAID" }, select: { id: true, number: true, totalPaisa: true } });
+    invoiceId = invoice?.id; subject = "AN Logistics payment receipt";
+    if (invoice) message = `Payment verified for invoice ${invoice.number} · INR ${(invoice.totalPaisa / 100).toFixed(2)}.`;
   } else if (event === "invoice" || event === "invoice-pdf") {
     const invoice = await prisma.managedInvoice.findFirst({ where: { id, customerId: item.customerId, status: { in: ["ISSUED", "PAID"] } }, select: { id: true, number: true, totalPaisa: true, dueAt: true } });
     invoiceId = invoice?.id; subject = "AN Logistics invoice available";

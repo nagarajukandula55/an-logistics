@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Field, Input, Select } from "@/components/ui/Field";
 import { saveManagedCustomerAction, updateManagedClientAction, saveLocationAction, provisionManagedLoginAction, resendPortalInviteAction, previewManagedImportAction, commitManagedImportAction, inspectManagedImportAction, requestManagedBookingAction, confirmManagedRequestAction, reviewManagedGoodsAction, uploadManagedDocumentAction, sendSavedManagedDocumentAction, correctManagedMeasurementsAction, type ManagedState } from "@/lib/actions/managed-operations";
 import { managedImportFields } from "@/lib/managed-import-fields";
+import { ShipmentBoxesFields } from "@/components/ShipmentBoxesFields";
 
 const initial: ManagedState = { ok: false };
 function Result({ state }: { state: ManagedState }) {
@@ -107,7 +108,8 @@ export function ManagedImportForm({ customerId }: { customerId: string }) {
     <p className="text-xs text-ink-2">Maximum 4 MB and 1,000 rows. The first worksheet is read.</p>
     {headers.length > 0 && <><input type="hidden" name="mapping" value={JSON.stringify(mapping)}/><h3 className="font-medium">Map file columns</h3>
       {managedImportFields[kind].map(field => <Field key={field} label={field === "note" ? "Customer-visible tracking note (optional)" : field}><Select value={mapping[field] ?? ""} onChange={e => setMapping(m => ({ ...m, [field]: e.target.value }))}><option value="">Not mapped</option>{headers.map(h => <option key={h} value={h}>{h}</option>)}</Select></Field>)}</>}
-    <p className="break-words text-xs">Bookings <code>awb, location_code, delivery_location_code, recipient_name, booking_date, weight_kg, length_cm, breadth_cm, height_cm, reference</code></p>
+    <p className="break-words text-xs">Bookings <code>awb, location_code, delivery_location_code, recipient_name, booking_date, box_count, boxes_json, weight_kg, length_cm, breadth_cm, height_cm, reference</code></p>
+    <p className="text-xs text-ink-2">For multiple boxes, enter box_count and boxes_json as an array of objects with weightKg, lengthCm, breadthCm and heightCm for each box. For one box, use the individual measurement columns.</p>
     <p className="break-words text-xs">Tracking <code>awb, status, event_at, note</code></p>
     <Result state={state}/><Button type="submit" loading={pending}>{headers.length ? "Validate file" : "Read columns"}</Button>
     {ready && <Button type="button" loading={pending} onClick={() => run(true)}>Confirm import</Button>}
@@ -145,7 +147,7 @@ export function BookingDocuments({ customerId, awb, documents }: { customerId: s
 export function CorrectMeasurements({ customerId }: { customerId: string }) {
   return <ActionForm action={correctManagedMeasurementsAction} label="Update measurements"><CustomerId id={customerId}/>
     <Field label="Unbilled shipment AWB"><Input name="awb" required/></Field>
-    {([{ name: "weightKg", label: "Weight (kg)", max: 1000 }, { name: "lengthCm", label: "Length (cm)", max: 500 }, { name: "breadthCm", label: "Breadth (cm)", max: 500 }, { name: "heightCm", label: "Height (cm)", max: 500 }]).map(f => <Field key={f.name} label={f.label}><Input name={f.name} type="number" min="0.01" max={f.max} step="0.01" required/></Field>)}
+    <ShipmentBoxesFields/>
   </ActionForm>;
 }
 type SavedLocation = { id: string; code: string; name: string; address: string; city: string; pincode: string; pickupEnabled: boolean; deliveryEnabled: boolean };
@@ -154,9 +156,7 @@ export function RequestBooking({ locations }: { locations: SavedLocation[] }) {
   const pickups = locations.filter(l => l.pickupEnabled), deliveries = locations.filter(l => l.deliveryEnabled);
   if (!pickups.length || !deliveries.length) return <p className="text-sm text-ink-2">Contact operations to save at least one pickup and one delivery location.</p>;
   return <ActionForm action={requestManagedBookingAction} label="Send booking request"><Field label="Pickup location"><Select name="locationId" required><option value="">Select pickup</option>{options(pickups)}</Select></Field><Field label="Delivery location"><Select name="deliveryLocationId" required><option value="">Select delivery</option>{options(deliveries)}</Select></Field>
-    <fieldset className="grid grid-cols-2 gap-3"><legend className="mb-2 font-medium">Package measurements</legend>
-      {([{ name: "weightKg", label: "Weight (kg)", max: 1000 }, { name: "lengthCm", label: "Length (cm)", max: 500 }, { name: "breadthCm", label: "Breadth (cm)", max: 500 }, { name: "heightCm", label: "Height (cm)", max: 500 }]).map(f => <Field key={f.name} label={f.label} htmlFor={f.name}><Input id={f.name} name={f.name} type="number" min="0.01" max={f.max} step="0.01" required/></Field>)}
-    </fieldset>
+    <ShipmentBoxesFields/>
     {([ ["pickupContactName", "Pickup contact name", "text"], ["pickupContactPhone", "Pickup mobile", "tel"],
       ["deliveryContactName", "Recipient name", "text"], ["deliveryContactPhone", "Recipient mobile", "tel"],
       ["pickupDate", "Preferred pickup date", "date"] ] as const).map(([name, label, type]) => <Field key={name} label={label}><Input name={name} type={type} required/></Field>)}

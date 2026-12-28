@@ -8,7 +8,7 @@ function load(name, dependencies = {}) {
   const source = fs.readFileSync(path.join(__dirname, `../src/lib/${name}.ts`), "utf8");
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const mod = { exports: {} };
-  vm.runInNewContext(code, { module: mod, exports: mod.exports, require: n => dependencies[n] ?? require(n), Date, Object, process });
+  vm.runInNewContext(code, { module: mod, exports: mod.exports, require: n => dependencies[n] ?? (n.startsWith("@/lib/") ? require("./helpers/load-library.cjs").loadLibrary(n.slice(6)) : require(n)), Date, Object, process });
   return mod.exports;
 }
 const states = load("gst-state-codes");

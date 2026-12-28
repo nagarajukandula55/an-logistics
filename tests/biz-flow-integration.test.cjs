@@ -11,7 +11,7 @@ const states = { exports: {} };
 const stateSource = fs.readFileSync(path.join(__dirname, "../src/lib/gst-state-codes.ts"), "utf8");
 vm.runInNewContext(ts.transpileModule(stateSource, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
   { module: states, exports: states.exports, Date, Object });
-vm.runInNewContext(code, { module: mod, exports: mod.exports, require: name => name === "./gst-state-codes" ? states.exports : require(name), Buffer, process });
+vm.runInNewContext(code, { module: mod, exports: mod.exports, require: name => name === "./gst-state-codes" ? states.exports : name.startsWith("@/lib/") ? require("./helpers/load-library.cjs").loadLibrary(name.slice(6)) : require(name), Buffer, process });
 const { activationSchema, bizBookingSchema, bizFlowAuthorized, insurancePremiumPaisa } = mod.exports;
 test("Logistics IDs and location IDs have distinct formats", () => {
   assert.equal(mod.exports.logisticsIdSchema.safeParse("ANL0001").success, true);
@@ -107,6 +107,8 @@ test("document and invoice lookups are scoped to the linked customer", async () 
       "@/lib/managed-telegram-link": { createManagedLinkForCustomer: async () => ({ url: "https://t.me/testbot" }) },
       "@/lib/managed-document-storage": { readShipmentDocument: async doc => new Uint8Array(doc.bytes).buffer },
       "@/lib/google-drive": { downloadFileFromGoogleDrive: async () => ({ bytes: new ArrayBuffer(0) }) },
+      "@/lib/shipment-boxes": { boxColumns: () => ({}) },
+      "@/lib/prepayment-sync": { syncPendingPrepayments: async () => {} },
     };
     vm.runInNewContext(code, { module: route, exports: route.exports, require: name => mocks[name] ?? require(name), Response, Request, URL, Error });
     const req = new Request("https://example.com/api?partnerRef=VND1234", { headers: { "x-biz-flow-key": "a".repeat(32) } });

@@ -8,7 +8,7 @@ function load(name) {
   const mod = { exports: {} };
   const source = fs.readFileSync(path.join(__dirname, '../src/lib/' + name + '.ts'), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  vm.runInNewContext(code, { module: mod, exports: mod.exports, require, Date, URL, process, Buffer });
+  vm.runInNewContext(code, { module: mod, exports: mod.exports, require: n => n.startsWith('@/lib/') ? require('./helpers/load-library.cjs').loadLibrary(n.slice(6)) : require(n), Date, URL, process, Buffer });
   return mod.exports;
 }
 const { priceManagedShipment, billingPeriod } = load('managed-pricing');

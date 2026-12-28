@@ -12,11 +12,13 @@ import { requireOnboardingAdmin } from "@/lib/onboarding";
 import { requireManagedOperations } from "@/lib/managed-access";
 import { requireCustomerSession } from "@/lib/customer-session";
 import { importDate, readManagedImport, mapManagedColumns } from "@/lib/managed-import";
-import { packageMeasurementsSchema } from "@/lib/package-measurements";
 import { dispatchManagedNotifications, queueManagedEvent } from "@/lib/managed-notifications";
 import { bookingMetaSchema, parseBookingMetaForm, parseShipmentContentsForm, insurancePremiumPaisa, isLocationId } from "@/lib/biz-flow-integration";
 import { preparePortalInvite, deliverPortalInvite } from "@/lib/portal-invites";
 import { storeShipmentDocument } from "@/lib/managed-document-storage";
+import { boxColumns, importBoxes, parseFormBoxes, storedBoxes } from "@/lib/shipment-boxes";
+import { syncAnyPay } from "@/lib/any-pay-accounting";
+import { isInstantRequest } from "@/lib/managed-billing-mode";
 
 export type ManagedState = { ok: boolean; message?: string; error?: string; count?: number; skipped?: number };
 const id = z.string().min(1);
@@ -216,7 +218,7 @@ async function runImport(form: FormData, commit: boolean): Promise<ManagedState>
           const bookedAt = importDate(row.booking_date ?? "");
           if (!locationId || !bookedAt) throw new Error("Valid location_code and booking_date are required.");
           const recipientName = text(160).parse(row.recipient_name ?? "");
-          const measurements = packageMeasurementsSchema.parse({ weightKg: row.weight_kg ?? "", lengthCm: row.length_cm ?? "", breadthCm: row.breadth_cm ?? "", heightCm: row.height_cm ?? "" });
+          const measurements = boxColumns(importBoxes(row));
           const destination = [delivery.address, delivery.city, delivery.pincode].join(", ");
           const reference = (row.reference || "").slice(0, 120) || null;
           if (seen.has(awb)) throw new Error("Duplicate AWB in file.");
@@ -231,7 +233,7 @@ async function runImport(form: FormData, commit: boolean): Promise<ManagedState>
         const key = `${awb}|${status}|${eventAt.toISOString()}`;
         if (seen.has(key)) throw new Error("Duplicate tracking event in file.");
         seen.add(key);
-        return { awb, locationId: shipmentMap.get(awb)!.locationId, deliveryLocationId: shipmentMap.get(awb)!.deliveryLocationId, pickupSnapshot: null, deliverySnapshot: null, weightKg: null, lengthCm: null, breadthCm: null, heightCm: null, bookedAt: null, recipientName: "", destination: "", reference: null, status, eventAt, note: (row.note || "").slice(0, 500) || null };
+        return { awb, locationId: shipmentMap.get(awb)!.locationId, deliveryLocationId: shipmentMap.get(awb)!.deliveryLocationId, pickupSnapshot: null, deliverySnapshot: null, boxes: null, weightKg: null, lengthCm: null, breadthCm: null, heightCm: null, bookedAt: null, recipientName: "", destination: "", reference: null, status, eventAt, note: (row.note || "").slice(0, 500) || null };
       } catch (error) { throw new Error(`Row ${index + 2}: ${error instanceof Error ? error.message : "Invalid row"}`); }
     });
     if (!commit) return { ok: true, count: parsed.length, message: `${parsed.length} rows validated. Confirm to import.` };
@@ -242,7 +244,7 @@ async function runImport(form: FormData, commit: boolean): Promise<ManagedState>
         if (kind === "bookings" && row.bookedAt) {
           const existing = await tx.managedShipment.findUnique({ where: { customerId_awb: { customerId, awb: row.awb } } });
           if (existing) { if (existing.locationId !== row.locationId || existing.deliveryLocationId !== row.deliveryLocationId) throw new Error("AWB location conflict."); skipped++; continue; }
-          await tx.managedShipment.create({ data: { customerId, locationId: row.locationId, deliveryLocationId: row.deliveryLocationId, pickupSnapshot: row.pickupSnapshot ?? undefined, deliverySnapshot: row.deliverySnapshot ?? undefined, weightKg: row.weightKg, lengthCm: row.lengthCm, breadthCm: row.breadthCm, heightCm: row.heightCm, awb: row.awb, bookedAt: row.bookedAt, recipientName: row.recipientName, destination: row.destination, reference: row.reference } });
+          await tx.managedShipment.create({ data: { customerId, locationId: row.locationId, deliveryLocationId: row.deliveryLocationId, pickupSnapshot: row.pickupSnapshot ?? undefined, deliverySnapshot: row.deliverySnapshot ?? undefined, boxes: row.boxes ?? undefined, weightKg: row.weightKg, lengthCm: row.lengthCm, breadthCm: row.breadthCm, heightCm: row.heightCm, awb: row.awb, bookedAt: row.bookedAt, recipientName: row.recipientName, destination: row.destination, reference: row.reference } });
           count++;
         } else if (row.status && row.eventAt) {
           const shipment = await tx.managedShipment.findUnique({ where: { customerId_awb: { customerId, awb: row.awb } }, select: { id: true } });
@@ -296,7 +298,7 @@ export async function requestManagedBookingAction(_: ManagedState, form: FormDat
   const { customerId } = await requireCustomerSession();
   try {
     const data = z.object({ locationId: id, deliveryLocationId: id, details: z.string().trim().min(10).max(5000) }).parse(Object.fromEntries(form));
-    const measurements = packageMeasurementsSchema.parse(Object.fromEntries(form));
+    const measurements = boxColumns(parseFormBoxes(form));
     if (form.get("restrictedGoodsClear") !== "yes") throw new Error("Confirm the package contains no prohibited goods.");
     const contents = parseShipmentContentsForm(form), bookingMeta = parseBookingMetaForm(form);
     const [pickup, delivery] = await Promise.all([
@@ -332,16 +334,26 @@ export async function confirmManagedRequestAction(_: ManagedState, form: FormDat
   await requireManagedOperations();
   try {
     const requestId = id.parse(form.get("requestId")), awb = awbSchema.parse(form.get("awb"));
+    const payment = await prisma.managedInvoiceLine.findUnique({ where: { bookingRequestId: requestId }, include: { invoice: true } });
+    if (payment?.invoice.status === "ISSUED" && payment.invoice.accountingInvoiceId) await syncAnyPay(payment.invoiceId);
     await prisma.$transaction(async tx => {
-      const request = await tx.managedBookingRequest.findUnique({ where: { id: requestId }, include: { bizFlowRequest: true } });
+      const request = await tx.managedBookingRequest.findUnique({ where: { id: requestId }, include: { bizFlowRequest: true,
+        customer: { select: { managedBillingCycle: true, managedBillingCutoverAt: true } }, prepaymentLine: { include: { invoice: true } } } });
       if (!request || request.status !== "REQUESTED") throw new Error("Open request not found.");
+      if (request.customer && isInstantRequest(request.customer, request.createdAt) && request.prepaymentLine?.invoice.status !== "PAID")
+        throw new Error("Verified payment is required before booking confirmation.");
       if (!request.restrictedGoodsClear || !request.goodsReviewedAt) throw new Error("Confirm the prohibited-goods declaration and review the shipment contents before booking.");
       const shipment = await tx.managedShipment.findUnique({ where: { customerId_awb: { customerId: request.customerId, awb } } });
       if (!shipment || shipment.locationId !== request.locationId) throw new Error("Import an AWB for the same client and location first.");
+        if (request.boxes != null) {
+          const canonical = (v: Parameters<typeof storedBoxes>[0]) => JSON.stringify(storedBoxes(v).map(b => JSON.stringify(b)).sort());
+          if (canonical(request) !== canonical(shipment)) throw new Error("Imported box measurements differ from the request. Correct the unbilled shipment measurements before confirming.");
+        }
       if (request.deliveryLocationId && shipment.deliveryLocationId !== request.deliveryLocationId) throw new Error("Import the AWB with the request's delivery location code first.");
       if ((request.pickupSnapshot && !sameAddress(request.pickupSnapshot, shipment.pickupSnapshot)) || (request.deliverySnapshot && !sameAddress(request.deliverySnapshot, shipment.deliverySnapshot))) throw new Error("The saved addresses changed since this request. Review the booking addresses before confirming.");
       const updated = await tx.managedBookingRequest.updateMany({ where: { id: requestId, status: "REQUESTED" }, data: { status: "CONFIRMED", shipmentId: shipment.id } });
       if (!updated.count) throw new Error("Request was already confirmed.");
+        if (request.prepaymentLine) await tx.managedInvoiceLine.update({ where: { id: request.prepaymentLine.id }, data: { shipmentId: shipment.id } });
       await queueManagedEvent(tx, request.customerId, `confirmed:${request.id}`, "CONFIRMED");
     });
     refresh(); return { ok: true, message: "Booking confirmed for the customer." };
@@ -409,11 +421,15 @@ export async function correctManagedMeasurementsAction(_: ManagedState, form: Fo
   await requireManagedOperations();
   try {
     const customerId = id.parse(form.get("customerId")), awb = awbSchema.parse(form.get("awb"));
-    const measurements = packageMeasurementsSchema.parse(Object.fromEntries(form));
+    const measurements = boxColumns(parseFormBoxes(form));
     await prisma.$transaction(async tx => {
       const shipment = await tx.managedShipment.findFirst({ where: { customerId, awb, customer: { managedOperations: true, isActive: true } }, include: { invoiceLine: true } });
       if (!shipment || shipment.invoiceLine) throw new Error("Shipment not found or already included in an invoice.");
       await tx.managedShipment.update({ where: { id: shipment.id }, data: { ...measurements, billingReview: Prisma.DbNull } });
+        await tx.bizFlowRequest.updateMany({ where: { request: { shipmentId: shipment.id } }, data: {
+          approvedAmountPaisa: null, approvedInsurancePaisa: null, approvedExtrasPaisa: null, approvedRtoPaisa: null,
+          approvedTaxBasisPoints: null, approvedChargeableKg: null, approvedDivisor: null, quoteApprovedAt: null, quoteNote: null,
+        } });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     refresh(); return { ok: true, message: "Package measurements updated." };
   } catch (error) { return failure(error); }

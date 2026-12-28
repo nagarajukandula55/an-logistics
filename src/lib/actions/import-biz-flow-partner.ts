@@ -39,7 +39,7 @@ export async function importBizFlowPartnerAction(_: { ok: boolean; message?: str
       if (duplicate) throw new Error("A matching Logistics client already exists (" + duplicate.logisticsId + "). Review the existing account before linking.");
       const customer = await tx.customer.create({ data: { tenantId, name: d.businessName, billingName: d.businessName,
         billingAddress: d.billingAddress, billingState: GST_STATES[stateCode], email: d.contactEmail, billingEmail: d.contactEmail,
-        phone: d.contactPhone, gstin: d.gstin || null, kind: "BUSINESS", isActive: true, managedOperations: true,
+        phone: d.contactPhone, gstin: d.gstin || null, kind: "BUSINESS", isActive: true, managedOperations: true, managedBillingCycle: "PER_SHIPMENT",
         sourceSystem: "MY_BIZ_FLOW", sourceReference: p.id } });
       await tx.customerLocation.create({ data: { customerId: customer.id, ...location } });
       await tx.bizFlowConnection.create({ data: { partnerRef: p.id, customerId: customer.id, status: "ACTIVE",

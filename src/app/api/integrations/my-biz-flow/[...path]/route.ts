@@ -12,6 +12,8 @@ import { GST_STATES } from "@/lib/gst-state-codes";
 import { createManagedLinkForCustomer } from "@/lib/managed-telegram-link";
 import { readShipmentDocument, hydrateInvoiceDriveAssets } from "@/lib/managed-document-storage";
 import { downloadFileFromGoogleDrive } from "@/lib/google-drive";
+import { boxColumns } from "@/lib/shipment-boxes";
+import { syncPendingPrepayments } from "@/lib/prepayment-sync";
 
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -61,7 +63,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ path: s
             billingState: GST_STATES[d.billingStateCode], email: d.contactEmail, billingEmail: d.billingEmail || d.contactEmail,
             phone: d.contactPhone, gstin: d.gstin || null };
           if (!customerId) {
-            const customer = await tx.customer.create({ data: { ...customerData, kind: "BUSINESS", isActive: false,
+            const customer = await tx.customer.create({ data: { ...customerData, kind: "BUSINESS", isActive: false, managedBillingCycle: "PER_SHIPMENT",
               sourceSystem: "MY_BIZ_FLOW", sourceReference: partnerRef } });
             customerId = customer.id;
           } else {
@@ -105,6 +107,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ path: s
     }
     if (path[0] === "booking") {
       const d = bizBookingSchema.parse(body);
+      const measurements = boxColumns(d.boxes ?? [{ weightKg: d.weightKg, lengthCm: d.lengthCm, breadthCm: d.breadthCm, heightCm: d.heightCm }]);
       const result = await prisma.$transaction(async tx => {
         const connection = await tx.bizFlowConnection.findUnique({ where: { partnerRef: d.partnerRef }, include: { customer: { select: { isActive: true } } } });
         if (!connection?.customerId || connection.status !== "ACTIVE" || !connection.customer?.isActive) return null;
@@ -122,7 +125,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ path: s
           restrictedGoodsClear: d.restrictedGoodsClear,
           bookingMeta: d.bookingMeta,
           insurancePremiumPaisa: insurancePremiumPaisa(d.declaredValuePaisa, d.insuranceRequired),
-          weightKg: d.weightKg, lengthCm: d.lengthCm, breadthCm: d.breadthCm, heightCm: d.heightCm } });
+          ...measurements } });
         await tx.bizFlowRequest.create({ data: { partnerRef: d.partnerRef, externalRef: d.externalRef, requestId: request.id } });
         await queueManagedEvent(tx, customerId, `request:${request.id}`, "REQUESTED");
         return { requestId: request.id, duplicate: false };
@@ -142,7 +145,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
   const parsed = partnerRefSchema.safeParse(new URL(req.url).searchParams.get("partnerRef"));
   if (!parsed.success) return bad();
   const connection = await prisma.bizFlowConnection.findUnique({ where: { partnerRef: parsed.data }, include: { customer: { select: {
-    isActive: true, logisticsId: true, billingName: true, billingAddress: true, billingState: true, billingEmail: true, gstin: true, phone: true,
+    isActive: true, logisticsId: true, billingName: true, billingAddress: true, billingState: true, billingEmail: true, gstin: true, phone: true, managedBillingCycle: true,
   } } } });
   if (!connection) {
     if (path.length !== 1 || path[0] !== "overview") return json({ error: "Not found." }, 404);
@@ -188,37 +191,52 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
       return new Response(await readShipmentDocument(doc), { headers: { "Content-Type": doc.mimeType, "Content-Disposition": `attachment; filename="${doc.name.replace(/[^a-zA-Z0-9._ -]/g, "_")}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
     } catch { return json({ error: "Document storage is temporarily unavailable." }, 503); }
   }
+  if (path[0] === "agreement" && path.length === 2) {
+    if (connection.status !== "ACTIVE" || !connection.customerId) return json({ error: "Forbidden." }, 403);
+    const agreement = await prisma.managedAgreement.findFirst({ where: { id: path[1], customerId: connection.customerId, status: "SIGNED" },
+      select: { id: true, signedDriveId: true } });
+    if (!agreement?.signedDriveId) return json({ error: "Not found." }, 404);
+    try {
+      const file = await downloadFileFromGoogleDrive(agreement.signedDriveId);
+      return new Response(file.bytes, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="agreement-${agreement.id}.pdf"`, "Cache-Control": "no-store" } });
+    } catch { return json({ error: "Document unavailable." }, 503); }
+  }
   if (path.length !== 1 || path[0] !== "overview") return json({ error: "Not found." }, 404);
   if (connection.status !== "ACTIVE" || !connection.customerId) {
     const pending = activationSchema.safeParse({ ...connection, gstin: connection.gstin ?? "" });
     return json({ status: connection.status, ...(connection.status === "PENDING" ? { logisticsId: connection.customer?.logisticsId ?? connection.requestedLogisticsId ?? null } : {}),
       ...(connection.status === "PENDING" && pending.success ? { pricing: mlbPartnerCards(pending.data.locations, connection.mlbZoneOverrides, await loadMlbMatrices(prisma)) } : {}) });
   }
+  if (connection.customer?.managedBillingCycle === "PER_SHIPMENT") await syncPendingPrepayments(connection.customerId);
   const awb = new URL(req.url).searchParams.get("awb")?.trim().toUpperCase();
   if (awb && !/^[A-Z0-9_-]{3,80}$/.test(awb)) return bad();
   const telegramLink = await prisma.managedTelegramLink.findUnique({ where: { customerId: connection.customerId }, select: { chatId: true } });
-  const [locations, requests, invoices, shipments] = await Promise.all([
+  const [locations, requests, invoices, shipments, agreements] = await Promise.all([
     prisma.customerLocation.findMany({ where: { customerId: connection.customerId }, orderBy: { code: "asc" }, include: { managedTelegram: { select: { chatId: true } } } }),
     prisma.bizFlowRequest.findMany({ where: { partnerRef: parsed.data }, orderBy: { createdAt: "desc" }, take: 100, include: {
-      request: { include: { shipment: { include: { documents: { select: { id: true, name: true } } } } } },
+      request: { include: { prepaymentLine: { include: { invoice: { select: { id: true, status: true, accountingCheckoutUrl: true } } } }, shipment: { include: { documents: { select: { id: true, name: true } } } } } },
     } }),
     prisma.managedInvoice.findMany({ where: { customerId: connection.customerId, status: { in: ["ISSUED", "PAID"] } }, select: { id: true, number: true, status: true, totalPaisa: true, dueAt: true }, orderBy: { createdAt: "desc" }, take: 100 }),
     prisma.managedShipment.findMany({ where: { customerId: connection.customerId, ...(awb ? { awb } : {}) }, orderBy: { bookedAt: "desc" }, take: 100,
-      select: { id: true, awb: true, bookedAt: true, status: true, destination: true, weightKg: true, lengthCm: true, breadthCm: true, heightCm: true,
+      select: { id: true, awb: true, bookedAt: true, status: true, destination: true, boxes: true, weightKg: true, lengthCm: true, breadthCm: true, heightCm: true,
         events: { orderBy: { eventAt: "desc" }, take: 100, select: { status: true, eventAt: true, note: true } },
         documents: { orderBy: { createdAt: "desc" }, select: { id: true, name: true } } } }),
+    prisma.managedAgreement.findMany({ where: { customerId: connection.customerId, status: { in: ["SENT", "SIGNED"] } },
+      select: { id: true, title: true, status: true, embeddedClient: true }, orderBy: { createdAt: "desc" }, take: 100 }),
   ]);
   const client = connection.customer;
   return json({ status: "ACTIVE", telegramLinked: Boolean(telegramLink?.chatId), logisticsId: client?.logisticsId, billing: client ? { name: client.billingName, address: client.billingAddress,
     state: client.billingState, email: client.billingEmail, gstin: client.gstin, phone: client.phone } : null,
     locations: locations.map(l => ({ ...bizLocationSnapshot(l), pickupEnabled: l.pickupEnabled, deliveryEnabled: l.deliveryEnabled, telegramLinked: Boolean(l.managedTelegram?.chatId) })),
     requests: requests.map(r => ({ id: r.requestId, status: r.request.status, createdAt: r.createdAt, awb: r.request.shipment?.awb ?? null,
-      packedItems: r.request.packedItems, declaredValuePaisa: r.request.declaredValuePaisa, insuranceRequired: r.request.insuranceRequired,
+      boxes: r.request.boxes, packedItems: r.request.packedItems, declaredValuePaisa: r.request.declaredValuePaisa, insuranceRequired: r.request.insuranceRequired,
       bookingMeta: r.request.bookingMeta,
+      payment: r.request.prepaymentLine && ["ISSUED", "PAID"].includes(r.request.prepaymentLine.invoice.status)
+        ? { id: r.request.prepaymentLine.invoice.id, status: r.request.prepaymentLine.invoice.status, checkoutUrl: r.request.prepaymentLine.invoice.accountingCheckoutUrl } : null,
       insurancePremiumPaisa: r.request.insurancePremiumPaisa, approvedAmountPaisa: r.approvedInsurancePaisa == null ? null : r.approvedAmountPaisa, approvedInsurancePaisa: r.approvedInsurancePaisa,
       approvedTaxBasisPoints: r.approvedTaxBasisPoints,
       approvedExtrasPaisa: r.approvedExtrasPaisa,
     tracking: r.request.shipment?.status ?? null, documents: r.request.shipment?.documents ?? [] })), invoices, shipments,
-    rate: { taxBasisPoints: connection.taxBasisPoints, paymentDays: connection.paymentDays },
+    agreements, rate: { taxBasisPoints: connection.taxBasisPoints, paymentDays: connection.paymentDays, billingCycle: client?.managedBillingCycle },
     pricing: mlbPartnerCards(locations, connection.mlbZoneOverrides, await loadMlbMatrices(prisma)) });
 }

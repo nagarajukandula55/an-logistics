@@ -6,12 +6,14 @@ import { activationSchema } from "@/lib/biz-flow-integration";
 import { loadMlbMatrices, mlbPartnerCards, mlbPickupZone } from "@/lib/biz-flow-mlb-pricing";
 import { BizFlowPricingControls } from "@/components/BizFlowPricingControls";
 import { BizFlowPartnerDirectory } from "@/components/BizFlowPartnerDirectory";
+import { storedBoxes } from "@/lib/shipment-boxes";
+import { isInstantRequest } from "@/lib/managed-billing-mode";
 export default async function BizFlowPartners({ searchParams }: { searchParams: Promise<{ search?: string; cursor?: string; partner?: string }> }) {
   await requireOnboardingAdmin();
   const query = await searchParams;
   const [connections, matrices] = await Promise.all([prisma.bizFlowConnection.findMany({ orderBy: { updatedAt: "desc" }, include: {
     customer: { include: { locations: true } },
-    requests: { include: { request: { include: { location: true, shipment: { include: { invoiceLine: true } } } } } },
+    requests: { include: { request: { include: { location: true, prepaymentLine: true, shipment: { include: { invoiceLine: true } } } } } },
   } }), loadMlbMatrices(prisma)]);
   return <div className="mx-auto max-w-4xl space-y-5"><header><p className="eyebrow">Operations</p><h1 className="h-page">My Biz Flow partners</h1>
     <p className="text-sm text-ink-2">Review service requests and agree pricing before activation.</p></header>
@@ -23,12 +25,16 @@ export default async function BizFlowPartners({ searchParams }: { searchParams: 
       const pricing = mlbPartnerCards(c.customer?.locations ?? [], c.mlbZoneOverrides, matrices);
       const legacyRequests = c.requests.filter(r => !r.request.restrictedGoodsClear && !r.request.shipment?.invoiceLine).map(r => r.requestId);
       const quotes = c.requests.flatMap(r => {
-        const s = r.request.shipment;
-        if (!s || s.invoiceLine || !s.weightKg || !s.lengthCm || !s.breadthCm || !s.heightCm) return [];
+        const prepaid = !!c.customer && isInstantRequest(c.customer, r.request.createdAt) && r.request.status === "REQUESTED";
+        if (prepaid && r.request.prepaymentLine) return [];
+        const s = prepaid ? r.request : r.request.shipment;
+        if (!s || (!prepaid && r.request.shipment?.invoiceLine)) return [];
+        let boxes;
+        try { boxes = storedBoxes(s); } catch { return []; }
         const snapshot = s.pickupSnapshot as { pincode?: string; state?: string | null } | null;
         const zone = mlbPickupZone(snapshot?.pincode ?? r.request.location.pincode, c.mlbZoneOverrides, snapshot?.state ?? r.request.location.state).zone;
-        return [{ id: r.requestId, awb: s.awb, zone, weightKg: s.weightKg, lengthCm: s.lengthCm, breadthCm: s.breadthCm, heightCm: s.heightCm,
-          rto: s.status === "RTO", approved: !!r.quoteApprovedAt && r.approvedInsurancePaisa != null && r.approvedDivisor != null &&
+        return [{ id: r.requestId, awb: prepaid ? `REQ-${r.requestId}` : r.request.shipment!.awb, zone, boxes,
+          rto: !prepaid && s.status === "RTO", approved: !!r.quoteApprovedAt && r.approvedInsurancePaisa != null && r.approvedDivisor != null &&
             (s.status === "RTO" ? !!r.approvedRtoPaisa : !r.approvedRtoPaisa),
           insurancePaisa: r.request.restrictedGoodsClear ? r.request.insurancePremiumPaisa : null, insuranceRequired: r.request.insuranceRequired }];
       });

@@ -21,6 +21,7 @@ export async function requireCustomerSession() {
   if (user.mustChangePassword) redirect("/change-password");
   return {
     session,
+    email: user.email,
     customerId: session.user.customerId,
     tenantId: session.user.tenantId,
     isBusinessOwner: user.isBusinessOwner,

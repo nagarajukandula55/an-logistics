@@ -6,6 +6,7 @@ import { escapeTelegramHtml, notifyOpsTelegram } from "@/lib/telegram";
 import { isGoogleDriveConfigured } from "@/lib/google-drive";
 import { importBytesAsManagedFile } from "@/lib/managed-files";
 import { matchesSignedRateSnapshot } from "@/lib/agreed-rate-snapshot";
+import { zohoSigners, zohoSubmissionActions } from "@/lib/zoho-sign-actions";
 
 /**
  * Zoho Sign access tokens last 60 minutes; cache in-memory per server
@@ -60,6 +61,7 @@ export async function sendAgreementForSignature(agreementId: string): Promise<vo
   if (!agreement.customer.onboardingApplication && (!agreement.sourceQuotationId || !await prisma.quotation.findFirst({ where: { id: agreement.sourceQuotationId, customerId: agreement.customerId, applicationId: null, status: "ACCEPTED" }, select: { id: true } }) || rateCard.sourceQuotationId !== agreement.sourceQuotationId)) throw new Error("This agreement must reference its confirmed proposal and matching final rate card.");
   const signerEmail = agreement.signerEmail || agreement.customer.email;
   if (!signerEmail) throw new Error("A signer email is required.");
+  const signers = zohoSigners({ name: agreement.signerName || agreement.customer.name, email: signerEmail });
   let requestId = agreement.externalEnvelopeId;
   if (!requestId) {
     if (agreement.status === "SENDING") throw new Error("Upload outcome is uncertain. Reconcile this agreement in Zoho before creating another request.");
@@ -75,7 +77,7 @@ export async function sendAgreementForSignature(agreementId: string): Promise<vo
     if (!locked.count) throw new Error("Agreement changed or sending is already in progress. Reload the page.");
     const form = new FormData();
     form.append("file", file, "agreement.pdf");
-    form.append("data", JSON.stringify({ requests: { request_name: agreement.title || `AN Logistics — ${agreement.customer.name}`, is_sequential: true, expiration_days: 15 } }));
+    form.append("data", JSON.stringify({ requests: { request_name: agreement.title || `AN Logistics — ${agreement.customer.name}`, is_sequential: true, expiration_days: 15, actions: signers } }));
     const response = await fetch(`https://${apiDomain}/api/v1/requests`, { method: "POST", headers, body: form, signal: AbortSignal.timeout(30000) });
     const data = await response.json().catch(() => null);
     if (!response.ok || data?.status !== "success" || !data?.requests?.request_id) throw new Error("Zoho upload could not be confirmed. Check the envelope in Zoho before retrying.");
@@ -88,7 +90,7 @@ export async function sendAgreementForSignature(agreementId: string): Promise<vo
   let remoteStatus = current.requests.request_status;
   if (remoteStatus === "draft") {
     const form = new FormData();
-    form.append("data", JSON.stringify({ requests: { actions: [{ action_type: "SIGN", recipient_name: agreement.signerName || agreement.customer.name, recipient_email: signerEmail, verify_recipient: true, verification_type: "EMAIL", signing_order: 0 }] } }));
+    form.append("data", JSON.stringify({ requests: { actions: zohoSubmissionActions(current.requests.actions, signers) } }));
     const response = await fetch(`https://${apiDomain}/api/v1/requests/${encodeURIComponent(requestId)}/submit`, { method: "POST", headers, body: form, signal: AbortSignal.timeout(30000) });
     const submitted = await response.json().catch(() => null);
     if (!response.ok || submitted?.status !== "success") throw new Error("Zoho submission failed. Verify the PDF signature tags in Zoho, then resume this request.");

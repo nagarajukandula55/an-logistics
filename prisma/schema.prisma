@@ -185,6 +185,9 @@ enum BillingCycle {
 }
 
 model Customer {
+  managedAgreements ManagedAgreement[]
+  managedBillingCycle   BillingCycle @default(MONTHLY)
+  managedBillingCutoverAt DateTime?
   bizFlowConnection BizFlowConnection?
   externalRegistrations ExternalPartnerRegistration[]
   managedRate           ManagedRate?
@@ -250,6 +253,27 @@ model Customer {
   @@unique([sourceSystem, sourceReference])
 }
 
+model ManagedAgreement {
+  id             String @id @default(cuid())
+  customerId     String
+  customer       Customer @relation(fields: [customerId], references: [id])
+  title          String
+  status         AgreementStatus @default(DRAFT)
+  signerName     String
+  signerEmail    String
+  embeddedClient Boolean @default(false)
+  countersignName String?
+  countersignEmail String?
+  sourceDriveId  String
+  signedDriveId  String?
+  externalEnvelopeId String? @unique
+  sentAt         DateTime?
+  signedAt       DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@index([customerId, createdAt])
+}
+
 model CustomerLocation {
   managedTelegram ManagedLocationTelegramLink?
   locationId String @unique @default(dbgenerated("''::text"))
@@ -275,6 +299,7 @@ model CustomerLocation {
 }
 
 model ManagedShipment {
+  boxes Json?
   billingReview Json?
   invoiceLine   ManagedInvoiceLine?
   weightKg      Float?
@@ -360,8 +385,10 @@ model ManagedInvoiceLine {
   id              String @id @default(cuid())
   invoiceId       String
   invoice         ManagedInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  shipmentId      String @unique
-  shipment        ManagedShipment @relation(fields: [shipmentId], references: [id])
+  shipmentId      String? @unique
+  shipment        ManagedShipment? @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  bookingRequestId String? @unique
+  bookingRequest ManagedBookingRequest? @relation(fields: [bookingRequestId], references: [id])
   awb             String
   chargeableKg    Float
   steps           Int
@@ -437,6 +464,8 @@ model ManagedTrackingEvent {
 }
 
 model ManagedBookingRequest {
+  prepaymentLine ManagedInvoiceLine?
+  boxes Json?
   bookingMeta Json?
   goodsReviewedAt DateTime?
   restrictedGoodsClear Boolean?

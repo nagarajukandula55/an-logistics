@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { rupeesToPaise as paise, validCheckoutUrl } from "@/lib/any-pay-validation";
 import { GST_STATES } from "@/lib/gst-state-codes";
+import { queueManagedEvent } from "@/lib/managed-notifications";
 
 function config() {
   const key = process.env.AN_ACCOUNTING_API_KEY?.trim();
@@ -63,7 +64,7 @@ export async function publishAnyPay(invoice: ManagedInvoice & { lines: ManagedIn
     expectedTotalPaisa: invoice.totalPaisa, issuedAt: invoice.issuedAt.toISOString(), dueAt: invoice.dueAt.toISOString(),
     ...(typeof details.irn === "string" ? { logisticsIrn: details.irn } : {}),
     customer: { name: String(buyer.name), billingAddress: String(buyer.address), state: billingState, ...(buyer.gstin ? { gstin: String(buyer.gstin) } : {}) },
-    lines: invoice.lines.map(l => ({ description: `Logistics AWB ${l.awb}`, quantity: 1, rate: l.amountPaisa / 100,
+    lines: invoice.lines.map(l => ({ description: `Logistics ${l.bookingRequestId ? "request" : "AWB"} ${l.awb}`, quantity: 1, rate: l.amountPaisa / 100,
       gstRatePercent: l.taxBasisPoints / 100, hsnCode: String(details.sacCode), priceMode: "EXCLUSIVE" })), checkoutRequested: true,
   }));
   if (result.invoiceNumber !== invoice.number || paise(result.grandTotal) !== invoice.totalPaisa || !result.checkoutUrl)
@@ -89,6 +90,9 @@ export async function syncAnyPay(invoiceId: string) {
   if (result.status !== "PAID") return;
   const sum = result.payments.reduce((a, p) => a + paise(p.amount), 0);
   if (sum !== invoice.totalPaisa || !result.payments.length) throw new Error("Accounting payment total requires review.");
-  await prisma.managedInvoice.updateMany({ where: { id: invoice.id, status: "ISSUED", accountingInvoiceId: result.invoiceId },
-    data: { status: "PAID", paidAt: new Date(), paymentRef: result.payments.map(p => p.reference || "Accounting verified").join(", ") } });
+  await prisma.$transaction(async tx => {
+    const changed = await tx.managedInvoice.updateMany({ where: { id: invoice.id, status: "ISSUED", accountingInvoiceId: result.invoiceId },
+      data: { status: "PAID", paidAt: new Date(), paymentRef: result.payments.map(p => p.reference || "Accounting verified").join(", ") } });
+    if (changed.count) await queueManagedEvent(tx, invoice.customerId, `payment:${invoice.id}`, "PAYMENT");
+  });
 }

@@ -121,7 +121,7 @@ export function LogisticsInvoiceDocument({ data: d, printControl }: { data: Logi
     <div className="li-note"><b>Declaration</b><div>Certified that the particulars given above are true and correct.</div></div>
     <div className="li-footer">AN Logistics · a unit of AN Group</div>
     {!!d.details?.shipments?.length && <div className="li-note li-annexure"><div className="li-section">Shipment Annexure · {d.number}</div>
-      <table><thead><tr><th>#</th><th>AWB</th><th>Booking Date</th><th>Destination</th><th>Chargeable kg</th><th>Taxable</th></tr></thead>
+      <table><thead><tr><th>#</th><th>Reference</th><th>Date</th><th>Destination</th><th>Chargeable kg</th><th>Taxable</th></tr></thead>
         <tbody>{d.details.shipments.map((s, i) => { const line = d.lines.find(l => l.awb === s.awb); if (!line) return null;
           return <tr key={s.awb}><td>{i + 1}</td><td>{s.awb}</td><td>{s.bookedDate}</td><td>{s.destination}</td><td>{line.chargeableKg}</td><td>{money(line.amountPaisa)}</td></tr>;
         })}</tbody></table></div>}

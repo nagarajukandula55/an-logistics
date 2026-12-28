@@ -6,21 +6,103 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireOnboardingAdmin } from "@/lib/onboarding";
 import { COMPANY_PROFILE } from "@/lib/company-profile";
-import { billingPeriod, priceManagedShipment } from "@/lib/managed-pricing";
+import { billingPeriod, priceManagedShipment, validateManagedPeriod } from "@/lib/managed-pricing";
 import { dispatchManagedNotifications, queueManagedEvent } from "@/lib/managed-notifications";
-import { calculateVolumetricWeight } from "@/lib/volumetric-weight";
+import { boxWeights, storedBoxes } from "@/lib/shipment-boxes";
 import { getAccountingInvoiceBusiness, publishAnyPay, syncAnyPay } from "@/lib/any-pay-accounting";
 import { invoiceReviewSchema, sellerInvoiceDetails } from "@/lib/invoice-particulars";
 import { GST_STATES, invoiceFinancialYear, invoiceLocalDate, managedInvoiceNumber, validGstState } from "@/lib/gst-state-codes";
 import { validGstin } from "@/lib/invoice-particulars";
 import type { ManagedState } from "@/lib/actions/managed-operations";
 import { storeShipmentDocument } from "@/lib/managed-document-storage";
+import { bookingMetaSchema, shipmentContentsSchema, insurancePremiumPaisa } from "@/lib/biz-flow-integration";
+import { isInstantRequest } from "@/lib/managed-billing-mode";
 
 const id = z.string().min(1);
 function result(error: unknown): ManagedState {
   return { ok: false, error: error instanceof Error && !error.name.startsWith("Prisma") ? error.message : "Billing operation failed. Check the data and try again." };
 }
 function refresh() { revalidatePath("/client-operations"); revalidatePath("/portal/managed"); }
+export async function saveManagedBillingCycleAction(_: ManagedState, form: FormData): Promise<ManagedState> {
+  await requireOnboardingAdmin();
+  try {
+    const customerId = id.parse(form.get("customerId"));
+    const managedBillingCycle = z.enum(["PER_SHIPMENT", "FORTNIGHTLY", "MONTHLY"]).parse(form.get("managedBillingCycle"));
+    await prisma.$transaction(async tx => {
+      const customer = await tx.customer.findFirst({ where: { id: customerId, managedOperations: true } });
+      if (!customer) throw new Error("Managed client not found.");
+      if (customer.managedBillingCycle === managedBillingCycle) return;
+      const [open, unbilled, invoices] = await Promise.all([
+        tx.managedBookingRequest.count({ where: { customerId, status: "REQUESTED" } }),
+        tx.managedShipment.count({ where: { customerId, invoiceLine: null } }),
+        tx.managedInvoice.count({ where: { customerId, status: { in: ["DRAFT", "REVIEW", "ISSUED"] } } }),
+      ]);
+      if (open || unbilled || invoices) throw new Error("Resolve open requests, unbilled shipments and outstanding invoices before changing billing mode.");
+      await tx.customer.update({ where: { id: customerId }, data: { managedBillingCycle, managedBillingCutoverAt: null } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    refresh(); return { ok: true, message: "Billing mode saved." };
+  } catch (error) { return result(error); }
+}
+export async function draftPrepaymentInvoiceAction(_: ManagedState, form: FormData): Promise<ManagedState> {
+  await requireOnboardingAdmin();
+  try {
+    const requestId = id.parse(form.get("requestId"));
+    await prisma.$transaction(async tx => {
+      const r = await tx.managedBookingRequest.findUnique({ where: { id: requestId }, include: {
+        customer: { include: { managedRate: true, bizFlowConnection: true } }, bizFlowRequest: true,
+        deliveryLocation: true, prepaymentLine: true,
+      } });
+      if (!r || r.status !== "REQUESTED" || r.customer.managedBillingCycle !== "PER_SHIPMENT" || !r.customer.isActive || !r.customer.managedOperations)
+        throw new Error("An open instant-payment request is required.");
+      if (!isInstantRequest(r.customer, r.createdAt)) throw new Error("This request belongs to the previous billing period.");
+      if (r.prepaymentLine) throw new Error("A prepayment invoice already exists for this request.");
+      const c = r.customer;
+      if (!c.billingName || !c.billingAddress || !c.billingEmail || !c.billingState) throw new Error("Complete billing details first.");
+      const contents = shipmentContentsSchema.parse({ packedItems: r.packedItems, declaredValuePaisa: r.declaredValuePaisa, insuranceRequired: r.insuranceRequired });
+      if (!r.restrictedGoodsClear || !r.goodsReviewedAt || !bookingMetaSchema.safeParse(r.bookingMeta).success)
+        throw new Error("Review booking details and prohibited goods first.");
+      let chargeableKg: number, amountPaisa: number, taxBasisPoints: number, steps: number, stepKg: number, pricePerStepPaisa: number;
+      let insurancePaisa = insurancePremiumPaisa(contents.declaredValuePaisa, contents.insuranceRequired), extrasPaisa = 0, pricingNote = "";
+      if (c.bizFlowConnection) {
+        const q = r.bizFlowRequest;
+        if (!q?.quoteApprovedAt || q.approvedAmountPaisa == null || q.approvedInsurancePaisa == null || q.approvedTaxBasisPoints == null ||
+            !q.approvedDivisor || !q.approvedChargeableKg) throw new Error("Approve the MLB quote for this request first.");
+        chargeableKg = boxWeights(storedBoxes(r), q.approvedDivisor).chargeableKg;
+        if (chargeableKg !== q.approvedChargeableKg) throw new Error("Reapprove the changed measurements.");
+        amountPaisa = q.approvedAmountPaisa; taxBasisPoints = q.approvedTaxBasisPoints;
+        insurancePaisa = q.approvedInsurancePaisa; extrasPaisa = q.approvedExtrasPaisa ?? 0;
+        steps = 1; stepKg = chargeableKg; pricePerStepPaisa = amountPaisa; pricingNote = q.quoteNote ?? "";
+      } else {
+        const rate = c.managedRate;
+        if (!rate || form.get("verified") !== "yes") throw new Error("Save the agreed rate and confirm the charges.");
+        const extra = z.string().regex(/^\d{1,6}(?:\.\d{1,2})?$/).parse(form.get("extras") || "0");
+        extrasPaisa = Math.round(Number(extra) * 100);
+        pricingNote = z.string().trim().max(300).parse(form.get("reason") || "");
+        if (extrasPaisa && !pricingNote) throw new Error("Record the agreed additional charge reason.");
+        chargeableKg = boxWeights(storedBoxes(r), rate.divisor).chargeableKg;
+        const p = priceManagedShipment(r, rate);
+        steps = p.steps; stepKg = rate.stepKg; pricePerStepPaisa = rate.pricePerStepPaisa; taxBasisPoints = rate.taxBasisPoints;
+        amountPaisa = p.amountPaisa + insurancePaisa + extrasPaisa;
+      }
+      const taxPaisa = Math.round(amountPaisa * taxBasisPoints / 10000);
+      if (amountPaisa <= 0 || !Number.isSafeInteger(amountPaisa + taxPaisa) || amountPaisa + taxPaisa > 2147483647)
+        throw new Error("Invalid invoice total.");
+      const destination = r.deliveryLocation;
+      if (!destination) throw new Error("A saved delivery location is required.");
+      const deliveryAddress = [destination.address, destination.city, destination.state, destination.pincode].filter(Boolean).join(", ");
+      const reference = `REQ-${r.id}`;
+      await tx.managedInvoice.create({ data: { number: `DRAFT-${randomBytes(8).toString("hex").toUpperCase()}`, customerId: c.id,
+        subtotalPaisa: amountPaisa, taxPaisa, totalPaisa: amountPaisa + taxPaisa, paymentDays: 0,
+        taxDetails: { prepaid: true, shipmentSnapshots: [{ awb: reference, bookedDate: invoiceLocalDate(new Date()), destination: deliveryAddress }] },
+        billTo: { name: c.billingName, address: c.billingAddress, gstin: c.gstin, state: c.billingState, email: c.billingEmail, phone: c.phone },
+        seller: { name: "AN Logistics", subtitle: "a unit of AN Group" },
+        lines: { create: { bookingRequestId: r.id, awb: reference, chargeableKg, steps, stepKg, pricePerStepPaisa,
+          taxBasisPoints, amountPaisa, taxPaisa, insurancePaisa, extrasPaisa, pricingNote: pricingNote || null, deliveryAddress } },
+      } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    refresh(); revalidatePath("/biz-flow-partners"); return { ok: true, message: "Prepayment draft created. Prepare and issue it from Invoices." };
+  } catch (error) { return result(error); }
+}
 export async function sendManagedInvoiceAction(_: ManagedState, form: FormData): Promise<ManagedState> {
   await requireOnboardingAdmin();
   try {
@@ -74,9 +156,12 @@ export async function reviewDirectShipmentBillingAction(_: ManagedState, form: F
     await prisma.$transaction(async tx => {
       const customer = await tx.customer.findFirst({ where: { id: customerId, managedOperations: true, isActive: true },
         include: { managedRate: true, bizFlowConnection: true } });
-      if (!customer?.managedRate || customer.bizFlowConnection) throw new Error("Save direct-client billing terms first.");
-      const shipment = await tx.managedShipment.findFirst({ where: { customerId, awb, invoiceLine: null } });
+        if (!customer?.managedRate) throw new Error("Save direct-client billing terms first.");
+        const shipment = await tx.managedShipment.findFirst({ where: { customerId, awb, invoiceLine: null }, include: { requests: { include: { bizFlowRequest: true } } } });
       if (!shipment) throw new Error("Unbilled shipment not found.");
+        if (customer.bizFlowConnection && (!customer.managedBillingCutoverAt || shipment.bookedAt >= customer.managedBillingCutoverAt ||
+            shipment.requests.some(r => r.bizFlowRequest?.partnerRef === customer.bizFlowConnection?.partnerRef)))
+          throw new Error("My Biz Flow shipments use approved MLB quotes.");
       const rate = customer.managedRate;
       priceManagedShipment(shipment, rate);
       const review = directBillingReview.parse({ declaredValuePaisa, insuranceRequired: insurance === "yes",
@@ -122,13 +207,18 @@ export async function draftManagedInvoiceAction(_: ManagedState, form: FormData)
     await prisma.$transaction(async tx => {
       const customer = await tx.customer.findFirst({ where: { id: d.customerId, managedOperations: true, isActive: true }, include: { managedRate: true, bizFlowConnection: true } });
       if (!customer || !customer.billingName || !customer.billingAddress) throw new Error("Save billing details first.");
-      const shipments = await tx.managedShipment.findMany({ where: { customerId: d.customerId, status: { in: customer.bizFlowConnection ? ["DELIVERED", "RTO"] : ["DELIVERED"] }, statusAt: { gte: start, lt: end }, invoiceLine: null },
+      const cutover = customer.managedBillingCycle === "PER_SHIPMENT" ? customer.managedBillingCutoverAt : null;
+      if (customer.managedBillingCycle === "PER_SHIPMENT" && !cutover) throw new Error("Instant clients are invoiced per booking request. Use the prepayment action.");
+      if (customer.managedBillingCycle !== "PER_SHIPMENT") validateManagedPeriod(customer.managedBillingCycle, d.from, d.to);
+      const shipments = await tx.managedShipment.findMany({ where: { customerId: d.customerId, status: { in: customer.bizFlowConnection ? ["DELIVERED", "RTO"] : ["DELIVERED"] }, statusAt: { gte: start, lt: end }, invoiceLine: null,
+        ...(cutover ? { OR: [{ bookedAt: { lt: cutover } }, { requests: { some: { createdAt: { lt: cutover } } } }] } : {}) },
         include: { requests: { include: { bizFlowRequest: true } } } });
       if (!shipments.length) throw new Error("No unbilled delivered shipments in this delivery date range.");
       const rate = customer.managedRate, biz = customer.bizFlowConnection;
       if (biz ? biz.paymentDays == null : !rate) throw new Error("Billing terms are missing.");
       const lines = shipments.map(s => {
-        if (!biz) {
+        const legacyDirect = !!cutover && !!biz && !s.requests.some(r => r.bizFlowRequest?.partnerRef === biz.partnerRef);
+        if (!biz || legacyDirect) {
           const parsed = directBillingReview.safeParse(s.billingReview);
           if (!parsed.success) throw new Error(`Review billing, insurance and charges for AWB ${s.awb} first.`);
           const review = parsed.data, price = priceManagedShipment(s, review.rate);
@@ -139,10 +229,10 @@ export async function draftManagedInvoiceAction(_: ManagedState, form: FormData)
             pricePerStepPaisa: review.rate.pricePerStepPaisa, taxBasisPoints: review.rate.taxBasisPoints };
         }
         const quote = s.requests.find(r => r.bizFlowRequest?.partnerRef === biz.partnerRef)?.bizFlowRequest;
-        if (!quote || quote.approvedAmountPaisa == null || quote.approvedInsurancePaisa == null || quote.approvedTaxBasisPoints == null || !quote.approvedDivisor || !quote.approvedChargeableKg || !quote.quoteApprovedAt ||
-            !s.weightKg || !s.lengthCm || !s.breadthCm || !s.heightCm) throw new Error(`Approve the MLB quote for AWB ${s.awb} first.`);
+        if (!quote || quote.approvedAmountPaisa == null || quote.approvedInsurancePaisa == null || quote.approvedTaxBasisPoints == null || !quote.approvedDivisor || !quote.approvedChargeableKg || !quote.quoteApprovedAt)
+          throw new Error(`Approve the MLB quote for AWB ${s.awb} first.`);
         if ((s.status === "RTO" && !quote.approvedRtoPaisa) || (s.status === "DELIVERED" && quote.approvedRtoPaisa)) throw new Error(`Reapprove the return charge for AWB ${s.awb}.`);
-        const kg = calculateVolumetricWeight({ actualWeightKg: s.weightKg, lengthCm: s.lengthCm, widthCm: s.breadthCm, heightCm: s.heightCm, divisor: quote.approvedDivisor }).chargeableWeightKg;
+        const kg = boxWeights(storedBoxes(s), quote.approvedDivisor).chargeableKg;
         if (kg !== quote.approvedChargeableKg) throw new Error(`Measurements changed. Reapprove the quote for AWB ${s.awb}.`);
         return { shipmentId: s.id, awb: s.awb, chargeableKg: kg, steps: 1, stepKg: kg, pricePerStepPaisa: quote.approvedAmountPaisa,
           taxBasisPoints: quote.approvedTaxBasisPoints, amountPaisa: quote.approvedAmountPaisa,
@@ -244,13 +334,27 @@ export async function changeManagedInvoiceAction(_: ManagedState, form: FormData
       }
       if (d.operation === "PAID" && invoice.status === "ISSUED" && d.paymentRef) {
         if (invoice.accountingSyncStarted) throw new Error("Verify this payment in Accounting and sync ANy Pay instead.");
-        if (invoice.customer.bizFlowConnection && form.get("bankVerified") !== "yes") throw new Error("Verify the full payment in the bank statement first.");
+        const prepaid = await tx.managedInvoiceLine.count({ where: { invoiceId: invoice.id, bookingRequestId: { not: null } } });
+        if ((invoice.customer.bizFlowConnection || prepaid) && form.get("bankVerified") !== "yes") throw new Error("Verify the full payment in the bank statement first.");
         const changed = await tx.managedInvoice.updateMany({ where: { id: invoice.id, status: "ISSUED", accountingSyncStarted: false }, data: { status: "PAID", paidAt: new Date(), paymentRef: d.paymentRef } });
         if (!changed.count) throw new Error("Invoice was already changed.");
+        await queueManagedEvent(tx, invoice.customerId, `payment:${invoice.id}`, "PAYMENT");
         return;
       }
       throw new Error("Invalid invoice status or missing payment reference.");
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if (d.operation === "ISSUE") {
+      const invoice = await prisma.managedInvoice.findUnique({ where: { id: d.invoiceId }, include: { lines: true } });
+      if (invoice?.status === "ISSUED" && invoice.lines.some(l => l.bookingRequestId)) {
+        try {
+          await prisma.managedInvoice.update({ where: { id: invoice.id }, data: { accountingSyncStarted: true } });
+          await publishAnyPay(invoice);
+          await syncAnyPay(invoice.id);
+        } catch {
+          refresh(); return { ok: true, message: "Invoice issued. ANy Pay publication needs attention in Invoices; verify Accounting before retrying." };
+        }
+      }
+    }
     refresh(); return { ok: true, message: "Invoice updated." };
   } catch (error) { return result(error); }
 }

@@ -6,7 +6,10 @@ import { requireManagedOperations } from "@/lib/managed-access";
 import { CreateManagedClient, EditManagedClient, ManagedSetup, ManagedImportForm, ConfirmRequest, ReviewManagedGoods, ShareDocument, CorrectMeasurements, PortalInviteRetry } from "@/components/ManagedForms";
 import { LocationSummary } from "@/components/LocationSummary";
 import { PackageSummary } from "@/components/PackageSummary";
-import { BillingSetup, InvoiceAction, NotificationControls, RejectPaymentClaim } from "@/components/ManagedLaunchForms";
+import { BillingSetup, InvoiceAction, NotificationControls, RejectPaymentClaim, PrepaymentDraft } from "@/components/ManagedLaunchForms";
+import { syncPendingPrepayments } from "@/lib/prepayment-sync";
+import { isInstantRequest } from "@/lib/managed-billing-mode";
+import { ManagedAgreementControls } from "@/components/ManagedAgreementControls";
 import { ManagedInvoiceView } from "@/components/ManagedInvoiceView";
 import { SendInvoice } from "@/components/ManagedLaunchForms";
 import { GST_STATES } from "@/lib/gst-state-codes";
@@ -20,6 +23,7 @@ export default async function ClientOperationsPage({ searchParams }: { searchPar
   const customers = await prisma.customer.findMany({ where: { isActive: true }, select: { id: true, logisticsId: true, sourceSystem: true, sourceReference: true, name: true, managedOperations: true,
     billingName: true, billingAddress: true, billingEmail: true, billingState: true, gstin: true, email: true, phone: true }, orderBy: { name: "asc" } });
   const customer = customers.find(c => c.id === selected && c.managedOperations);
+  if (isAdmin && customer) await syncPendingPrepayments(customer.id);
   const [pendingExternal, externalLinks] = await Promise.all([
     isAdmin ? prisma.externalPartnerRegistration.findMany({ where: { status: "PENDING" }, include: { customer: { select: { logisticsId: true } } }, orderBy: { createdAt: "desc" } }) : Promise.resolve([]),
     customer ? prisma.externalPartnerRegistration.findMany({ where: { customerId: customer.id, status: "ACTIVE" }, select: { sourceSystem: true, externalReference: true } }) : Promise.resolve([]),
@@ -28,14 +32,15 @@ export default async function ClientOperationsPage({ searchParams }: { searchPar
     portalInviteStatus: { not: null } }, select: { id: true, email: true, portalInviteStatus: true } }) : [];
   const inviteAttention = isAdmin ? await prisma.user.findMany({ where: { customerId: { not: null }, mustChangePassword: true,
     portalInviteStatus: { in: ["PENDING", "FAILED", "UNCERTAIN"] } }, select: { id: true, customerId: true, email: true, portalInviteStatus: true }, take: 100 }) : [];
-  const [locations, shipments, requests, billing, invoices, notifications] = customer ? await Promise.all([
+  const [locations, shipments, requests, billing, invoices, notifications, agreements] = customer ? await Promise.all([
     prisma.customerLocation.findMany({ where: { customerId: customer.id }, orderBy: { code: "asc" } }),
     prisma.managedShipment.findMany({ where: { customerId: customer.id }, select: { id: true, awb: true, status: true, bookedAt: true, location: { select: { code: true } } }, orderBy: { bookedAt: "desc" }, take: 200 }),
-    prisma.managedBookingRequest.findMany({ where: { customerId: customer.id }, include: { location: true, deliveryLocation: true, bizFlowRequest: true, shipment: { select: { awb: true } } }, orderBy: { createdAt: "desc" }, take: 100 }),
+    prisma.managedBookingRequest.findMany({ where: { customerId: customer.id }, include: { location: true, deliveryLocation: true, bizFlowRequest: true, prepaymentLine: { include: { invoice: true } }, shipment: { select: { awb: true } } }, orderBy: { createdAt: "desc" }, take: 100 }),
     prisma.customer.findUnique({ where: { id: customer.id }, include: { managedRate: true, bizFlowConnection: true } }),
     isAdmin ? prisma.managedInvoice.findMany({ where: { customerId: customer.id }, include: { lines: true }, orderBy: { createdAt: "desc" }, take: 50 }) : Promise.resolve([]),
     isAdmin ? prisma.managedNotification.findMany({ where: { customerId: customer.id }, orderBy: { createdAt: "desc" }, take: 50 }) : Promise.resolve([]),
-  ]) : [[], [], [], null, [], []];
+    isAdmin ? prisma.managedAgreement.findMany({ where: { customerId: customer.id }, orderBy: { createdAt: "desc" } }) : Promise.resolve([]),
+  ]) : [[], [], [], null, [], [], []];
   return <div className="mx-auto max-w-6xl space-y-6">
     <header><p className="eyebrow">Operations</p><h1 className="h-page">Managed clients</h1><p className="mt-2 text-sm text-ink-2">Manage existing clients, locations, DTDC spreadsheets and booking requests without the signed-agreement workflow.</p></header>
     {isAdmin && <Link href="/biz-flow-partners" className="text-accent underline">My Biz Flow partner approvals</Link>}
@@ -72,20 +77,30 @@ export default async function ClientOperationsPage({ searchParams }: { searchPar
             <p>Recipient {String(r.bookingMeta.deliveryContactName ?? "")} · {String(r.bookingMeta.deliveryContactPhone ?? "")}</p>
             <p>Pickup date {String(r.bookingMeta.pickupDate ?? "")} · Invoice {String(r.bookingMeta.invoiceNumber || "—")} · E-way bill {String(r.bookingMeta.ewayBill || "—")}</p>
           </div>}
-          <p className="my-2 whitespace-pre-wrap text-sm">{r.details}</p>{r.shipment ? <p className="text-sm text-success">AWB {r.shipment.awb}</p> :
+          <p className="my-2 whitespace-pre-wrap text-sm">{r.details}</p>
+          {billing && isInstantRequest(billing, r.createdAt) && !r.shipment && (r.prepaymentLine
+            ? <p className="text-sm">Prepayment invoice {r.prepaymentLine.invoice.number} · {r.prepaymentLine.invoice.status}</p>
+            : isAdmin && r.goodsReviewedAt && (!billing.bizFlowConnection || r.bizFlowRequest?.quoteApprovedAt)
+              ? <PrepaymentDraft requestId={r.id} bizFlow={!!billing.bizFlowConnection}/>
+              : <p className="text-sm">Review contents and approve the rate before creating the prepayment invoice.</p>)}
+          {r.shipment ? <p className="text-sm text-success">AWB {r.shipment.awb}</p> :
             !r.restrictedGoodsClear ? <p>Obtain a new request with the prohibited-goods declaration before booking.</p> :
-            !r.goodsReviewedAt ? <ReviewManagedGoods requestId={r.id}/> : <ConfirmRequest requestId={r.id}/>}</article>)}
+            !r.goodsReviewedAt ? <ReviewManagedGoods requestId={r.id}/> :
+            billing && isInstantRequest(billing, r.createdAt) && r.prepaymentLine?.invoice.status !== "PAID"
+              ? <p className="text-sm">Do not book DTDC until payment is verified.</p> : <ConfirmRequest requestId={r.id}/>}</article>)}
       </section>
       <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Share booking documents</h2><ShareDocument customerId={customer.id}/></section>
       <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Correct unbilled package measurements</h2><CorrectMeasurements customerId={customer.id}/></section>
       {isAdmin && billing && <>
-        <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Billing settings and invoice drafts</h2><BillingSetup customerId={customer.id} customer={billing} rate={billing.managedRate} bizFlow={!!billing.bizFlowConnection}/></section>
+        <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Online agreements</h2>
+          <ManagedAgreementControls customerId={customer.id} agreements={agreements}/></section>
+        <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Billing settings and invoice drafts</h2><BillingSetup customerId={customer.id} customer={billing} rate={billing.managedRate} cycle={billing.managedBillingCycle} hasCutover={!!billing.managedBillingCutoverAt} bizFlow={!!billing.bizFlowConnection}/></section>
         <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Invoices</h2>{invoices.map(i => <details key={i.id} className="border-t border-border py-3"><summary className="cursor-pointer">{i.number} · {i.status}</summary><ManagedInvoiceView invoice={i}/>
           {["ISSUED", "PAID"].includes(i.status) && <SendInvoice id={i.id} hasPdf={Boolean(i.invoicePdfDriveFileId)}/>}
           {i.paymentClaimRef && <p className="text-sm">Partner payment claim {i.paymentClaimMethod} · {i.paymentClaimRef} {i.status === "ISSUED" && "· Awaiting bank verification"}</p>}
           {i.status === "ISSUED" && !i.paymentClaimRef && <AnyPayInvoiceControls invoiceId={i.id} linked={!!i.accountingInvoiceId}/>}
           {["DRAFT", "REVIEW"].includes(i.status) && <InvoiceParticularsControls id={i.id} status={i.status} defaultState={String((i.billTo as Record<string, unknown>).gstin ?? "").slice(0, 2)} defaultEmail={String((i.billTo as Record<string, unknown>).email ?? billing.billingEmail ?? "")} eInvoiceRequested={(i.taxDetails as Record<string, unknown> | null)?.eInvoice === "required"} missingLines={i.lines.filter(l => !l.deliveryAddress).map(l => ({ id: l.id, awb: l.awb }))}/>}
-          <div className="mt-3 flex flex-wrap gap-3">{i.status === "DRAFT" && <InvoiceAction id={i.id} operation="DELETE"/>}{i.status === "ISSUED" && <>{!i.accountingSyncStarted && <InvoiceAction id={i.id} operation="PAID" bankVerification={!!billing.bizFlowConnection} claimRef={i.paymentClaimRef}/ >}{i.paymentClaimRef && <RejectPaymentClaim id={i.id}/>}</>}</div></details>)}</section>
+          <div className="mt-3 flex flex-wrap gap-3">{i.status === "DRAFT" && <InvoiceAction id={i.id} operation="DELETE"/>}{i.status === "ISSUED" && <>{!i.accountingSyncStarted && <InvoiceAction id={i.id} operation="PAID" bankVerification={!!billing.bizFlowConnection || i.lines.some(l => !!l.bookingRequestId)} claimRef={i.paymentClaimRef}/ >}{i.paymentClaimRef && <RejectPaymentClaim id={i.id}/>}</>}</div></details>)}</section>
         <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Notification queue</h2><p className="mb-3 text-sm">The send button processes pending messages across all managed clients.</p><NotificationControls items={notifications}/></section>
       </>}
       <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Recent imported shipments</h2><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th>AWB</th><th>Location</th><th>Booked</th><th>Status</th></tr></thead><tbody>{shipments.map(s => <tr key={s.id} className="border-t border-border"><td className="py-2">{s.awb}</td><td>{s.location.code}</td><td>{s.bookedAt.toISOString().slice(0,10)}</td><td>{s.status}</td></tr>)}</tbody></table></div></section>

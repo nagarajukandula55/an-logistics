@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 const path = require('node:path');
+const { loadLibrary } = require('./helpers/load-library.cjs');
 
 // Exercise real server functions with isolated persistence/provider boundaries.
 // No database, Telegram message, signing request or courier booking is issued.
@@ -13,7 +14,7 @@ function load(file, mocks) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   }).outputText;
   vm.runInNewContext(code, {
-    module, exports: module.exports, require: name => name in mocks ? mocks[name] : require(name),
+    module, exports: module.exports, require: name => name in mocks ? mocks[name] : name === '@/lib/zoho-sign-actions' ? loadLibrary('zoho-sign-actions') : require(name),
     console, process, FormData, URL, URLSearchParams, AbortSignal, Buffer, fetch,
   });
   return module.exports;

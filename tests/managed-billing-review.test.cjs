@@ -10,7 +10,7 @@ function load(prisma) {
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const mocks = {
     "@/lib/prisma": { prisma }, "@/lib/onboarding": { requireOnboardingAdmin: async () => {} },
-    "@/lib/managed-pricing": { priceManagedShipment: () => ({ amountPaisa: 10000 }), billingPeriod: () => ({ start: new Date(0), end: new Date() }) },
+    "@/lib/managed-pricing": { priceManagedShipment: () => ({ amountPaisa: 10000 }), billingPeriod: () => ({ start: new Date(0), end: new Date() }), validateManagedPeriod: () => {} },
     "next/cache": { revalidatePath() {} },
   };
   const mod = { exports: {} };
