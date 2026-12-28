@@ -1,6 +1,7 @@
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { canManageClientOperations } from "@/lib/managed-roles";
+import { readShipmentDocument } from "@/lib/managed-document-storage";
 
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -13,5 +14,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const { id } = await params;
   const doc = await prisma.managedShipmentDocument.findFirst({ where: { id, ...(admin ? {} : { shipment: { customerId: user.customerId! } }) } });
   if (!doc) return new Response("Not found", { status: 404 });
-  return new Response(new Uint8Array(doc.bytes), { headers: { "Content-Type": doc.mimeType, "Content-Disposition": `attachment; filename="${doc.name.replace(/[^a-zA-Z0-9._ -]/g, "_")}"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+  try {
+    return new Response(await readShipmentDocument(doc), { headers: { "Content-Type": doc.mimeType, "Content-Disposition": `attachment; filename="${doc.name.replace(/[^a-zA-Z0-9._ -]/g, "_")}"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+  } catch { return new Response("Document storage is temporarily unavailable.", { status: 503 }); }
 }

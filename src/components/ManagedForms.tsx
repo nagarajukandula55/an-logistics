@@ -128,13 +128,16 @@ export function ShareDocument({ customerId }: { customerId: string }) {
 
 export function BookingDocuments({ customerId, awb, documents }: { customerId: string; awb: string; documents: { id: string; name: string }[] }) {
   const channel = <Field label="Send to client via"><Select name="delivery" required><option value="EMAIL">Email attachment</option><option value="TELEGRAM">Telegram attachment</option></Select></Field>;
+  const target = <Field label="Telegram destination (when using Telegram)"><Select name="telegramTarget" defaultValue="MAIN">
+    <option value="MAIN">Main admin chat</option><option value="PICKUP">Pickup location chat</option><option value="DELIVERY">Delivery location chat</option>
+  </Select></Field>;
   return <div className="space-y-3 rounded-card border border-border p-3">
     <h3 className="font-semibold">Share documents · {awb}</h3>
     <ActionForm action={uploadManagedDocumentAction} label="Upload and send"><CustomerId id={customerId}/><input type="hidden" name="awb" value={awb}/>
-      <Field label="PDF, PNG or JPEG, up to 4 MB"><Input name="file" type="file" accept="application/pdf,image/png,image/jpeg" required/></Field>{channel}
+      <Field label="PDF, PNG or JPEG, up to 4 MB"><Input name="file" type="file" accept="application/pdf,image/png,image/jpeg" required/></Field>{channel}{target}
     </ActionForm>
     {!!documents.length && <ActionForm action={sendSavedManagedDocumentAction} label="Send saved document"><CustomerId id={customerId}/>
-      <Field label="Saved document"><Select name="documentId" required>{documents.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></Field>{channel}
+      <Field label="Saved document"><Select name="documentId" required>{documents.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></Field>{channel}{target}
     </ActionForm>}
     <p className="text-xs text-ink-2">Email uses the saved client address. Telegram requires a linked client chat.</p>
   </div>;

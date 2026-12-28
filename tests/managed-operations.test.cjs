@@ -31,6 +31,7 @@ function load(prisma, customerId = 'client-a') {
     '@/lib/managed-access': { requireManagedOperations: async () => ({}) },
     '@/lib/customer-session': { requireCustomerSession: async () => ({ customerId }) },
     '@/lib/portal-invites': { preparePortalInvite: async () => null, deliverPortalInvite: async () => 'EXISTING' },
+    '@/lib/managed-document-storage': { storeShipmentDocument: async () => 'drive-file' },
     'next/cache': { revalidatePath() {} },
   };
   vm.runInNewContext(code, { module, exports: module.exports, require: name => mocks[name] ?? (name.startsWith('@/lib/') ? loadLibrary(name.slice(6)) : require(name)), FormData, File, Buffer, Date, process, console });

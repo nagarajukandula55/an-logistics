@@ -5,16 +5,19 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-function load(channel, document) {
+function load(channel, document, eventKey = "document-attachment:d1") {
   const calls = [], updates = [];
-  const item = { id: 'n1', customerId: 'c1', channel, audience: 'CUSTOMER', eventKey: 'document-attachment:d1',
-    customer: { isActive: true, managedOperations: true, email: 'client@example.com', managedTelegram: { chatId: 'chat1' } } };
+  const item = { id: 'n1', customerId: 'c1', channel, audience: 'CUSTOMER', eventKey,
+    customer: { isActive: true, managedOperations: true, email: 'client@example.com', billingEmail: 'billing@example.com', managedTelegram: { chatId: 'chat1' } } };
   const prisma = { managedNotification: {
     findMany: async q => { calls.push(['query', q]); return [item]; },
     updateMany: async () => ({ count: 1 }), update: async q => { updates.push(q.data); },
-  }, managedShipmentDocument: { findFirst: async q => { calls.push(['document', q]); return document; } } };
+  }, managedShipmentDocument: { findFirst: async q => { calls.push(['document', q]); return document; } },
+    managedInvoice: { findFirst: async q => { calls.push(['invoice', q]); return { number: 'INV1', invoicePdfDriveFileId: 'drive1', billTo: { email: 'accounts@example.com' } }; } } };
   const mocks = {
     '@/lib/prisma': { prisma }, '@/lib/managed-notification-utils': { managedPublicUrl: () => 'https://logistics.example.com' },
+    '@/lib/managed-document-storage': { readShipmentDocument: async doc => new Uint8Array(doc.bytes).buffer },
+    '@/lib/google-drive': { downloadFileFromGoogleDrive: async () => ({ bytes: new ArrayBuffer(3) }) },
     '@/lib/managed-notification-content': { managedNotificationContent: async () => ({ subject: 'Document', message: 'Ready', url: 'https://logistics.example.com/portal' }), escapeNotificationHtml: x => x },
     '@/lib/integration-settings': { getEmailConfig: async () => ({ resendApiKey: 'configured', emailFrom: 'sender' }), getTelegramConfig: async () => ({ botToken: 'configured' }) },
     '@/lib/email': { sendEmailWithResult: async p => { calls.push(['email', p]); return { ok: true }; } },
@@ -42,4 +45,14 @@ test('missing or foreign attachment is never sent', async () => {
   assert.equal((await api.dispatchManagedNotifications(1, 'n1')).skipped, 1);
   assert.equal(calls.length, 2);
   assert.equal(updates[0].status, 'FAILED');
+});
+
+test('invoice PDF uses the billing email snapshot and customer-scoped invoice', async () => {
+  const { api, calls } = load('EMAIL', null, 'invoice-pdf:inv1:attempt');
+  assert.equal((await api.dispatchManagedNotifications(1, 'n1')).sent, 1);
+  const invoiceQueries = calls.filter(c => c[0] === 'invoice');
+  assert.ok(invoiceQueries.every(c => c[1].where.customerId === 'c1'));
+  const email = calls.find(c => c[0] === 'email')[1];
+  assert.equal(email.to, 'accounts@example.com');
+  assert.equal(email.attachments[0].filename, 'INV1.pdf');
 });

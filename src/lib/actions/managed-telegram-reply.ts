@@ -14,7 +14,9 @@ export async function replyToManagedTelegram(_: ManagedState, form: FormData): P
     const text = z.string().trim().min(1).max(2000).parse(form.get("text"));
     const source = await prisma.managedTelegramMessage.findUnique({ where: { id }, select: { customerId: true, chatId: true, direction: true,
       customer: { select: { isActive: true, managedOperations: true, managedTelegram: { select: { chatId: true } } } } } });
-    if (!source || source.direction !== "IN" || !source.customer.isActive || !source.customer.managedOperations || source.customer.managedTelegram?.chatId !== source.chatId)
+    const locationLink = source && source.customer.managedTelegram?.chatId !== source.chatId
+      ? await prisma.managedLocationTelegramLink.findFirst({ where: { chatId: source.chatId, location: { customerId: source.customerId } }, select: { locationId: true } }) : null;
+    if (!source || source.direction !== "IN" || !source.customer.isActive || !source.customer.managedOperations || (source.customer.managedTelegram?.chatId !== source.chatId && !locationLink))
       throw new Error("This client chat is no longer linked. Ask the client to reconnect.");
     const reply = await prisma.managedTelegramMessage.create({ data: { customerId: source.customerId, chatId: source.chatId,
       direction: "OUT", text, deliveryStatus: "SENDING" }, select: { id: true } });

@@ -8,6 +8,7 @@ import { LocationSummary } from "@/components/LocationSummary";
 import { PackageSummary } from "@/components/PackageSummary";
 import { BillingSetup, InvoiceAction, NotificationControls, RejectPaymentClaim } from "@/components/ManagedLaunchForms";
 import { ManagedInvoiceView } from "@/components/ManagedInvoiceView";
+import { SendInvoice } from "@/components/ManagedLaunchForms";
 import { GST_STATES } from "@/lib/gst-state-codes";
 import { ExternalPartnerApproval } from "@/components/ExternalPartnerApproval";
 import { activationSchema } from "@/lib/biz-flow-integration";
@@ -80,6 +81,7 @@ export default async function ClientOperationsPage({ searchParams }: { searchPar
       {isAdmin && billing && <>
         <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Billing settings and invoice drafts</h2><BillingSetup customerId={customer.id} customer={billing} rate={billing.managedRate} bizFlow={!!billing.bizFlowConnection}/></section>
         <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Invoices</h2>{invoices.map(i => <details key={i.id} className="border-t border-border py-3"><summary className="cursor-pointer">{i.number} · {i.status}</summary><ManagedInvoiceView invoice={i}/>
+          {["ISSUED", "PAID"].includes(i.status) && <SendInvoice id={i.id} hasPdf={Boolean(i.invoicePdfDriveFileId)}/>}
           {i.paymentClaimRef && <p className="text-sm">Partner payment claim {i.paymentClaimMethod} · {i.paymentClaimRef} {i.status === "ISSUED" && "· Awaiting bank verification"}</p>}
           {i.status === "ISSUED" && !i.paymentClaimRef && <AnyPayInvoiceControls invoiceId={i.id} linked={!!i.accountingInvoiceId}/>}
           {["DRAFT", "REVIEW"].includes(i.status) && <InvoiceParticularsControls id={i.id} status={i.status} defaultState={String((i.billTo as Record<string, unknown>).gstin ?? "").slice(0, 2)} defaultEmail={String((i.billTo as Record<string, unknown>).email ?? billing.billingEmail ?? "")} eInvoiceRequested={(i.taxDetails as Record<string, unknown> | null)?.eInvoice === "required"} missingLines={i.lines.filter(l => !l.deliveryAddress).map(l => ({ id: l.id, awb: l.awb }))}/>}

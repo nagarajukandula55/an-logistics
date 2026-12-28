@@ -13,3 +13,12 @@ export async function disconnectManagedTelegram() {
   await prisma.managedTelegramLink.deleteMany({ where: { customerId } });
   revalidatePath("/portal/managed");
 }
+export async function createLocationTelegramLink(locationId: string, kind: "personal" | "group") {
+  const { customerId } = await requireCustomerSession();
+  return createManagedLinkForCustomer(customerId, kind, locationId);
+}
+export async function disconnectLocationTelegram(locationId: string) {
+  const { customerId } = await requireCustomerSession();
+  await prisma.managedLocationTelegramLink.deleteMany({ where: { locationId, location: { customerId } } });
+  revalidatePath("/portal/managed");
+}

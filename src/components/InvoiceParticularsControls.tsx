@@ -16,6 +16,9 @@ export function InvoiceParticularsControls({ id, status, defaultState, defaultEm
         <label className="block">Place of supply<select className="input" name="placeOfSupplyCode" required defaultValue=""><option value="">Select state</option>{codes}</select></label>
         <label className="block">Service accounting code (SAC)<input className="input" name="sacCode" pattern="[0-9]{4}|[0-9]{6}|[0-9]{8}" defaultValue="996812" required/></label>
         <p className="text-sm">Standard tax invoice. Verify the courier classification and GST treatment before preparing.</p>
+        <label className="block">Accounting e-invoice decision<select className="input" name="eInvoice" defaultValue="not-required">
+          <option value="not-required">Standard invoice</option><option value="required">Accounting requires IRN and signed QR</option>
+        </select></label>
         {missingLines.map(line => <label key={line.id} className="block">Delivery address for {line.awb}<input className="input" name={`delivery:${line.id}`} minLength={10} maxLength={500} required/></label>)}
         <label className="block"><input type="checkbox" name="forwardCharge" value="yes" required/> Confirm forward charge applies</label>
         <label className="block"><input type="checkbox" name="verified" value="yes" required/> Verify buyer, seller, SAC, place of supply and tax treatment</label>
@@ -28,6 +31,6 @@ export function InvoiceParticularsControls({ id, status, defaultState, defaultEm
     </form>
     {status === "REVIEW" && <form action={action}><input type="hidden" name="invoiceId" value={id}/><input type="hidden" name="operation" value="VOID"/>
       <label><input type="checkbox" name="verified" value="yes" required/> Retain this number as void</label> <button className="btn-outline" disabled={pending}>Void preparation</button></form>}
-    {state.message && <p role="status">{state.message}</p>}
+    {state.error && <p role="alert">{state.error}</p>}{state.message && <p role="status">{state.message}</p>}
   </div>;
 }

@@ -105,6 +105,8 @@ test("document and invoice lookups are scoped to the linked customer", async () 
       "@/lib/gst-state-codes": states.exports,
       "@/lib/managed-notifications": { queueManagedEvent: async () => {} },
       "@/lib/managed-telegram-link": { createManagedLinkForCustomer: async () => ({ url: "https://t.me/testbot" }) },
+      "@/lib/managed-document-storage": { readShipmentDocument: async doc => new Uint8Array(doc.bytes).buffer },
+      "@/lib/google-drive": { downloadFileFromGoogleDrive: async () => ({ bytes: new ArrayBuffer(0) }) },
     };
     vm.runInNewContext(code, { module: route, exports: route.exports, require: name => mocks[name] ?? require(name), Response, Request, URL, Error });
     const req = new Request("https://example.com/api?partnerRef=VND1234", { headers: { "x-biz-flow-key": "a".repeat(32) } });

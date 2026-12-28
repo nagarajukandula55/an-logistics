@@ -5,7 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const ts = require("typescript");
 
-function setup() {
+function setup(location = false) {
   const calls = [], seen = new Set();
   const tx = {
     managedTelegramMessage: {
@@ -19,7 +19,8 @@ function setup() {
     managedNotification: { createMany: async q => { calls.push(["notification", q.data]); } },
   };
   const prisma = {
-    managedTelegramLink: { findUnique: async () => ({ customerId: "customer-a", customer: { isActive: true, managedOperations: true } }) },
+    managedTelegramLink: { findUnique: async () => location ? null : ({ customerId: "customer-a", customer: { id: "customer-a", isActive: true, managedOperations: true } }) },
+    managedLocationTelegramLink: { findUnique: async () => ({ locationId: "location-a", location: { customer: { id: "customer-a", isActive: true, managedOperations: true } } }) },
     managedShipment: { findFirst: async q => { calls.push(["shipment", q]); return null; } },
     $transaction: async fn => fn(tx),
   };
@@ -28,6 +29,7 @@ function setup() {
     "@/lib/managed-notification-utils": { hashManagedToken: x => x, managedPublicUrl: () => null },
     "@/lib/telegram": { sendRawTelegramMessage: async (id, text) => { calls.push(["send", id, text]); return true; } },
     "@/lib/managed-notification-content": { escapeNotificationHtml: x => x },
+    "@/lib/managed-document-storage": { readShipmentDocument: async doc => new Uint8Array(doc.bytes).buffer },
   };
   const source = fs.readFileSync(path.join(__dirname, "../src/lib/managed-telegram.ts"), "utf8");
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -42,6 +44,21 @@ test("tracking queries are restricted to the linked customer", async () => {
   assert.equal(calls[0][1].where.customerId, "customer-a");
   assert.equal(calls[0][1].where.awb, "ABC123");
   assert.match(calls[1][2], /not found/);
+});
+
+test("location chats only look up shipments involving their location", async () => {
+  const { handle, calls } = setup(true);
+  await handle("chat-location", "private", undefined, "/track ABC123", 1);
+  const where = calls[0][1].where;
+  assert.equal(where.customerId, "customer-a");
+  assert.equal(where.OR[0].locationId, "location-a");
+  assert.equal(where.OR[1].deliveryLocationId, "location-a");
+});
+
+test("location chats cannot retrieve account invoices", async () => {
+  const { handle, calls } = setup(true);
+  await handle("chat-location", "private", undefined, "/invoices", 1);
+  assert.match(calls[0][2], /main account/);
 });
 
 test("duplicate inbound updates do not create duplicate inbox messages or alerts", async () => {

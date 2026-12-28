@@ -10,6 +10,8 @@ import { amountInWords, invoiceDisplayDetails } from "@/lib/invoice-particulars"
 import { validGstin } from "@/lib/invoice-particulars";
 import { GST_STATES } from "@/lib/gst-state-codes";
 import { createManagedLinkForCustomer } from "@/lib/managed-telegram-link";
+import { readShipmentDocument, hydrateInvoiceDriveAssets } from "@/lib/managed-document-storage";
+import { downloadFileFromGoogleDrive } from "@/lib/google-drive";
 
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -21,15 +23,23 @@ export async function POST(req: Request, { params }: { params: Promise<{ path: s
   try {
     const body = await readBizBody(req);
     if (path.length !== 1) return json({ error: "Not found." }, 404);
-    if (path[0] === "telegram-link") {
-      const input = body as { partnerRef?: unknown; kind?: unknown };
+    if (path[0] === "telegram-link" || path[0] === "telegram-disconnect") {
+      const input = body as { partnerRef?: unknown; kind?: unknown; locationId?: unknown };
       const partnerRef = partnerRefSchema.parse(input.partnerRef);
-      if (input.kind !== "personal" && input.kind !== "group") return bad();
+      if (path[0] === "telegram-link" && input.kind !== "personal" && input.kind !== "group") return bad();
+      if (input.locationId != null && (typeof input.locationId !== "string" || !/^ANL[0-9]{4,8}-[0-9]{3,8}$/.test(input.locationId))) return bad();
       const connection = await prisma.bizFlowConnection.findUnique({ where: { partnerRef },
         include: { customer: { select: { isActive: true, managedOperations: true } } } });
       if (!connection?.customerId || connection.status !== "ACTIVE" || !connection.customer?.isActive || !connection.customer.managedOperations)
         return json({ error: "Service is not active." }, 409);
-      try { return json(await createManagedLinkForCustomer(connection.customerId, input.kind)); }
+      const location = input.locationId ? await prisma.customerLocation.findFirst({ where: { customerId: connection.customerId, locationId: input.locationId }, select: { id: true } }) : null;
+      if (input.locationId && !location) return json({ error: "Location not found." }, 404);
+      if (path[0] === "telegram-disconnect") {
+        if (location) await prisma.managedLocationTelegramLink.deleteMany({ where: { locationId: location.id } });
+        else await prisma.managedTelegramLink.deleteMany({ where: { customerId: connection.customerId } });
+        return json({ ok: true });
+      }
+      try { return json(await createManagedLinkForCustomer(connection.customerId, input.kind as "personal" | "group", location?.id)); }
       catch { return json({ error: "Telegram is unavailable. Contact AN Logistics." }, 503); }
     }
     if (path[0] === "activate") {
@@ -140,7 +150,18 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
     const state = new URL(req.url).searchParams.get("previewState");
     return json({ status: "NOT_CONFIGURED", ...(pin && /^[1-9]\d{5}$/.test(pin) ? { pricing: mlbPartnerCards([{ code: "PRIMARY", pincode: pin, state: state && state.length <= 100 ? state : null, pickupEnabled: true }], {}, await loadMlbMatrices(prisma)) } : {}) });
   }
-  if (connection.status === "ACTIVE" && !connection.customer?.isActive) return json({ status: "DISABLED" });
+  if (connection.status === "ACTIVE" && !connection.customer?.isActive)
+    return path.length === 1 && path[0] === "overview" ? json({ status: "DISABLED" }) : json({ error: "Forbidden." }, 403);
+  if (path[0] === "invoice-pdf" && path.length === 2) {
+    if (connection.status !== "ACTIVE" || !connection.customerId) return json({ error: "Forbidden." }, 403);
+    const invoice = await prisma.managedInvoice.findFirst({ where: { id: path[1], customerId: connection.customerId, status: { in: ["ISSUED", "PAID"] } },
+      select: { number: true, invoicePdfDriveFileId: true } });
+    if (!invoice?.invoicePdfDriveFileId) return json({ error: "Not found." }, 404);
+    try {
+      const file = await downloadFileFromGoogleDrive(invoice.invoicePdfDriveFileId);
+      return new Response(file.bytes, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${invoice.number}.pdf"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+    } catch { return json({ error: "Document storage is temporarily unavailable." }, 503); }
+  }
   if (path[0] === "invoice" && path.length === 2) {
     if (connection.status !== "ACTIVE" || !connection.customerId) return json({ error: "Forbidden." }, 403);
     const owned = await prisma.managedInvoice.findFirst({ where: { id: path[1], customerId: connection.customerId }, select: { accountingInvoiceId: true } });
@@ -148,19 +169,24 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
       try { await syncAnyPay(path[1]); } catch { return json({ error: "Accounting verification is temporarily unavailable." }, 503); }
     }
     const invoice = await prisma.managedInvoice.findFirst({ where: { id: path[1], customerId: connection.customerId, status: { in: ["ISSUED", "PAID"] } },
-      select: { number: true, status: true, issuedAt: true, dueAt: true, billTo: true, seller: true, subtotalPaisa: true, taxPaisa: true, totalPaisa: true,
+      select: { number: true, status: true, issuedAt: true, dueAt: true, billTo: true, seller: true, subtotalPaisa: true, taxPaisa: true, totalPaisa: true, invoicePdfDriveFileId: true,
         paymentClaimRef: true, paymentClaimMethod: true, paymentRef: true, accountingCheckoutUrl: true, taxDetails: true, paymentDays: true,
         lines: { select: { awb: true, chargeableKg: true, stepKg: true, pricePerStepPaisa: true, taxBasisPoints: true, amountPaisa: true, taxPaisa: true, pricingNote: true, insurancePaisa: true, extrasPaisa: true, deliveryAddress: true } } } });
     if (!invoice) return json({ error: "Not found." }, 404);
-    const { taxDetails, ...publicInvoice } = invoice;
-    const details = invoiceDisplayDetails(taxDetails, invoice.seller, invoice.taxPaisa, invoice.lines);
-    return json({ ...publicInvoice, invoiceDetails: details ? { ...details, amountInWords: amountInWords(invoice.totalPaisa) } : null, paymentInstructions: null });
+    const { taxDetails, invoicePdfDriveFileId, ...publicInvoice } = invoice;
+    let hydrated;
+    try { hydrated = await hydrateInvoiceDriveAssets(taxDetails); }
+    catch { return json({ error: "Invoice document storage is temporarily unavailable." }, 503); }
+    const details = invoiceDisplayDetails(hydrated, invoice.seller, invoice.taxPaisa, invoice.lines);
+    return json({ ...publicInvoice, hasPdf: Boolean(invoicePdfDriveFileId), invoiceDetails: details ? { ...details, amountInWords: amountInWords(invoice.totalPaisa) } : null, paymentInstructions: null });
   }
   if (path[0] === "document" && path.length === 2) {
     if (connection.status !== "ACTIVE" || !connection.customerId) return json({ error: "Forbidden." }, 403);
     const doc = await prisma.managedShipmentDocument.findFirst({ where: { id: path[1], shipment: { customerId: connection.customerId } } });
     if (!doc) return json({ error: "Not found." }, 404);
-    return new Response(new Uint8Array(doc.bytes), { headers: { "Content-Type": doc.mimeType, "Content-Disposition": `attachment; filename="${doc.name.replace(/[^a-zA-Z0-9._ -]/g, "_")}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+    try {
+      return new Response(await readShipmentDocument(doc), { headers: { "Content-Type": doc.mimeType, "Content-Disposition": `attachment; filename="${doc.name.replace(/[^a-zA-Z0-9._ -]/g, "_")}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+    } catch { return json({ error: "Document storage is temporarily unavailable." }, 503); }
   }
   if (path.length !== 1 || path[0] !== "overview") return json({ error: "Not found." }, 404);
   if (connection.status !== "ACTIVE" || !connection.customerId) {
@@ -172,7 +198,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
   if (awb && !/^[A-Z0-9_-]{3,80}$/.test(awb)) return bad();
   const telegramLink = await prisma.managedTelegramLink.findUnique({ where: { customerId: connection.customerId }, select: { chatId: true } });
   const [locations, requests, invoices, shipments] = await Promise.all([
-    prisma.customerLocation.findMany({ where: { customerId: connection.customerId }, orderBy: { code: "asc" } }),
+    prisma.customerLocation.findMany({ where: { customerId: connection.customerId }, orderBy: { code: "asc" }, include: { managedTelegram: { select: { chatId: true } } } }),
     prisma.bizFlowRequest.findMany({ where: { partnerRef: parsed.data }, orderBy: { createdAt: "desc" }, take: 100, include: {
       request: { include: { shipment: { include: { documents: { select: { id: true, name: true } } } } } },
     } }),
@@ -185,7 +211,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
   const client = connection.customer;
   return json({ status: "ACTIVE", telegramLinked: Boolean(telegramLink?.chatId), logisticsId: client?.logisticsId, billing: client ? { name: client.billingName, address: client.billingAddress,
     state: client.billingState, email: client.billingEmail, gstin: client.gstin, phone: client.phone } : null,
-    locations: locations.map(l => ({ ...bizLocationSnapshot(l), pickupEnabled: l.pickupEnabled, deliveryEnabled: l.deliveryEnabled })),
+    locations: locations.map(l => ({ ...bizLocationSnapshot(l), pickupEnabled: l.pickupEnabled, deliveryEnabled: l.deliveryEnabled, telegramLinked: Boolean(l.managedTelegram?.chatId) })),
     requests: requests.map(r => ({ id: r.requestId, status: r.request.status, createdAt: r.createdAt, awb: r.request.shipment?.awb ?? null,
       packedItems: r.request.packedItems, declaredValuePaisa: r.request.declaredValuePaisa, insuranceRequired: r.request.insuranceRequired,
       bookingMeta: r.request.bookingMeta,

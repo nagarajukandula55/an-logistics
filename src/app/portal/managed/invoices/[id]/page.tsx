@@ -7,5 +7,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const invoice = await prisma.managedInvoice.findFirst({ where: { id, customerId, status: { in: ["ISSUED", "PAID"] }, customer: { managedOperations: true, isActive: true } }, include: { lines: true } });
   if (!invoice) notFound();
-  return <><a href="/portal/managed" className="text-accent print:hidden">Back to portal</a><ManagedInvoiceView invoice={invoice}/></>;
+  return <><a href="/portal/managed" className="text-accent print:hidden">Back to portal</a>
+    {invoice.invoicePdfDriveFileId && <a href={`/api/managed-invoice-pdf/${invoice.id}`} className="ml-4 text-accent print:hidden">Download invoice PDF</a>}
+    <ManagedInvoiceView invoice={invoice}/></>;
 }

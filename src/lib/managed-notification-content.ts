@@ -34,19 +34,19 @@ export async function managedNotificationContent(item: { customerId: string; eve
       message = `AWB ${awb}: approved charges ${rupees(quote.approvedAmountPaisa)}, GST ${rupees(tax)}, total ${rupees(quote.approvedAmountPaisa + tax)}.`;
     }
   } else if (event === "document" || event === "document-attachment") {
-    const doc = await prisma.managedShipmentDocument.findFirst({ where: { id, shipment: { customerId: item.customerId } }, select: { name: true, shipment: { select: { awb: true } } } });
+    const doc = await prisma.managedShipmentDocument.findFirst({ where: { id, shipment: { customerId: item.customerId } }, select: { name: true, shipment: { select: { awb: true, status: true, destination: true } } } });
     awb = doc?.shipment.awb; subject = "AN Logistics shipment document";
-    if (doc) message = `Document ${doc.name} is available for AWB ${awb}.`;
+    if (doc) message = `Document: ${doc.name}\nDTDC AWB: ${awb}\nStatus: ${doc.shipment.status}\nDestination: ${doc.shipment.destination}`;
   } else if (event === "tracking") {
     const shipment = await prisma.managedShipment.findFirst({ where: { id, customerId: item.customerId }, select: { awb: true } });
     awb = shipment?.awb; subject = "AN Logistics tracking update";
     if (awb && state) message = `AWB ${awb} · ${state.replaceAll("_", " ")}.`;
   } else if (event === "tracking-batch") {
     subject = "AN Logistics daily tracking updates";
-  } else if (event === "invoice") {
-    const invoice = await prisma.managedInvoice.findFirst({ where: { id, customerId: item.customerId, status: { in: ["ISSUED", "PAID"] } }, select: { id: true, number: true } });
+  } else if (event === "invoice" || event === "invoice-pdf") {
+    const invoice = await prisma.managedInvoice.findFirst({ where: { id, customerId: item.customerId, status: { in: ["ISSUED", "PAID"] } }, select: { id: true, number: true, totalPaisa: true, dueAt: true } });
     invoiceId = invoice?.id; subject = "AN Logistics invoice available";
-    if (invoice) message = `Invoice ${invoice.number} is available.`;
+    if (invoice) message = `Invoice ${invoice.number} · Total INR ${(invoice.totalPaisa / 100).toFixed(2)}${invoice.dueAt ? ` · Due ${invoice.dueAt.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}` : ""}. `;
   }
   const connection = bizFlowOrigin() ? await prisma.bizFlowConnection.findFirst({ where: { customerId: item.customerId, status: "ACTIVE" }, select: { partnerRef: true } }) : null;
   const mbf = bizFlowOrigin();

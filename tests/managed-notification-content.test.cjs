@@ -18,7 +18,7 @@ test('document notifications are scoped to the customer and link to their shipme
     bizFlowConnection: { findFirst: async () => ({ partnerRef: 'partner1' }) } }, { MY_BIZ_FLOW_PUBLIC_URL: 'https://biz.example.com' });
   const result = await api.managedNotificationContent({ customerId: 'c1', eventKey: 'document:d1', audience: 'CUSTOMER', message: '' }, 'https://logistics.example.com');
   assert.equal(query.where.shipment.customerId, 'c1');
-  assert.match(result.message, /Label.pdf.*ABC123/);
+  assert.match(result.message, /Label.pdf[\s\S]*ABC123/);
   assert.equal(result.url, 'https://biz.example.com/partner/partner1/logistics-service?awb=ABC123');
   assert.equal(api.escapeNotificationHtml('<unsafe>'), '&lt;unsafe&gt;');
 });
@@ -36,5 +36,5 @@ test('attachment notifications resolve the document only within the customer acc
   const result = await api.managedNotificationContent({ customerId: 'c1', eventKey: 'document-attachment:d1:attempt', audience: 'CUSTOMER', message: '' }, 'https://logistics.example.com');
   assert.equal(query.where.id, 'd1');
   assert.equal(query.where.shipment.customerId, 'c1');
-  assert.match(result.message, /POD.pdf.*ABC123/);
+  assert.match(result.message, /POD.pdf[\s\S]*ABC123/);
 });

@@ -251,6 +251,7 @@ model Customer {
 }
 
 model CustomerLocation {
+  managedTelegram ManagedLocationTelegramLink?
   locationId String @unique @default(dbgenerated("''::text"))
   state      String?
   id         String   @id @default(cuid())
@@ -274,6 +275,7 @@ model CustomerLocation {
 }
 
 model ManagedShipment {
+  billingReview Json?
   invoiceLine   ManagedInvoiceLine?
   weightKg      Float?
   lengthCm      Float?
@@ -315,6 +317,7 @@ model ManagedRate {
 }
 
 model ManagedInvoice {
+  invoicePdfDriveFileId String?
   taxDetails Json?
   accountingSyncStarted Boolean @default(false)
   accountingCheckedAt DateTime?
@@ -379,6 +382,17 @@ model ManagedTelegramLink {
   updatedAt     DateTime @updatedAt
 }
 
+model ManagedLocationTelegramLink {
+  locationId  String @id
+  location    CustomerLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  chatId      String? @unique
+  chatTitle   String?
+  pendingHash String? @unique
+  pendingKind String?
+  expiresAt   DateTime?
+  updatedAt   DateTime @updatedAt
+}
+
 model ManagedTelegramMessage {
   id                String @id @default(cuid())
   customerId        String
@@ -394,6 +408,7 @@ model ManagedTelegramMessage {
 }
 
 model ManagedNotification {
+  telegramLocationId String?
   claimedAt   DateTime?
   id          String @id @default(cuid())
   customerId  String
@@ -457,7 +472,8 @@ model ManagedShipmentDocument {
   shipment   ManagedShipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
   name       String
   mimeType   String
-  bytes      Bytes
+  bytes      Bytes?
+  driveFileId String?
   createdAt  DateTime @default(now())
   @@index([shipmentId])
 }

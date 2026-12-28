@@ -16,6 +16,7 @@ import { packageMeasurementsSchema } from "@/lib/package-measurements";
 import { dispatchManagedNotifications, queueManagedEvent } from "@/lib/managed-notifications";
 import { bookingMetaSchema, parseBookingMetaForm, parseShipmentContentsForm, insurancePremiumPaisa, isLocationId } from "@/lib/biz-flow-integration";
 import { preparePortalInvite, deliverPortalInvite } from "@/lib/portal-invites";
+import { storeShipmentDocument } from "@/lib/managed-document-storage";
 
 export type ManagedState = { ok: boolean; message?: string; error?: string; count?: number; skipped?: number };
 const id = z.string().min(1);
@@ -259,6 +260,21 @@ async function runImport(form: FormData, commit: boolean): Promise<ManagedState>
       } else if (changedTracking.size > 1) {
         await queueManagedEvent(tx, customerId, `tracking-batch:${randomBytes(12).toString("hex")}`, "TRACKING", `Tracking updated for ${changedTracking.size} shipments. Open the portal for details.`);
       }
+      if (changedTracking.size) {
+        const shipments = await tx.managedShipment.findMany({ where: { customerId, id: { in: [...changedTracking.keys()] } },
+          select: { id: true, awb: true, locationId: true, deliveryLocationId: true } });
+        const locationIds = [...new Set(shipments.flatMap(s => [s.locationId, s.deliveryLocationId].filter((v): v is string => !!v)))];
+        const links = await tx.managedLocationTelegramLink.findMany({ where: { locationId: { in: locationIds }, chatId: { not: null }, location: { customerId } }, select: { locationId: true } });
+        const batch = randomBytes(12).toString("hex");
+        for (const link of links) {
+          const relevant = shipments.filter(s => s.locationId === link.locationId || s.deliveryLocationId === link.locationId);
+          const message = relevant.length === 1
+            ? `AWB ${relevant[0].awb} · ${changedTracking.get(relevant[0].id)?.status.replaceAll("_", " ") ?? "Tracking updated"}.`
+            : `Tracking updated for ${relevant.length} shipments at your location.`;
+          await tx.managedNotification.createMany({ data: [{ customerId, telegramLocationId: link.locationId,
+            eventKey: `tracking-location:${batch}:${link.locationId}`, channel: "TELEGRAM", audience: "CUSTOMER", message }], skipDuplicates: true });
+        }
+      }
     }, { timeout: 120000, isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     refresh(); return { ok: true, count, skipped, message: `Imported ${count}; skipped ${skipped} existing records.` };
   } catch (error) { return failure(error); }
@@ -332,6 +348,16 @@ export async function confirmManagedRequestAction(_: ManagedState, form: FormDat
   } catch (error) { return failure(error); }
 }
 
+async function documentTelegramLocation(delivery: string, target: FormDataEntryValue | null, shipment: { locationId: string; deliveryLocationId: string | null }, customerId: string) {
+  if (delivery !== "TELEGRAM") return null;
+  const choice = z.enum(["MAIN", "PICKUP", "DELIVERY"]).parse(target || "MAIN");
+  if (choice === "MAIN") return null;
+  const locationId = choice === "PICKUP" ? shipment.locationId : shipment.deliveryLocationId;
+  if (!locationId || !await prisma.managedLocationTelegramLink.findFirst({ where: { locationId, chatId: { not: null }, location: { customerId } }, select: { locationId: true } }))
+    throw new Error("This shipment location has no linked Telegram chat.");
+  return locationId;
+}
+
 export async function uploadManagedDocumentAction(_: ManagedState, form: FormData): Promise<ManagedState> {
   await requireManagedOperations();
   try {
@@ -342,14 +368,16 @@ export async function uploadManagedDocumentAction(_: ManagedState, form: FormDat
     const bytes = Buffer.from(await file.arrayBuffer());
     const mimeType = bytes.subarray(0, 5).toString() === "%PDF-" ? "application/pdf" : bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? "image/jpeg" : bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) ? "image/png" : null;
     if (!mimeType) throw new Error("Only PDF, JPEG and PNG documents are supported.");
-    const shipment = await prisma.managedShipment.findFirst({ where: { awb, customerId, customer: { managedOperations: true } }, select: { id: true } });
+    const shipment = await prisma.managedShipment.findFirst({ where: { awb, customerId, customer: { managedOperations: true } }, select: { id: true, locationId: true, deliveryLocationId: true } });
     if (!shipment) throw new Error("Shipment not found for this client.");
+    const telegramLocationId = await documentTelegramLocation(delivery, form.get("telegramTarget"), shipment, customerId);
     const name = file.name.replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 120) || "document";
+    const driveFileId = await storeShipmentDocument(name, mimeType, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
     const notificationId = await prisma.$transaction(async tx => {
-      const doc = await tx.managedShipmentDocument.create({ data: { shipmentId: shipment.id, name, mimeType, bytes } });
+      const doc = await tx.managedShipmentDocument.create({ data: { shipmentId: shipment.id, name, mimeType, driveFileId } });
       if (delivery !== "QUEUE") {
         const notification = await tx.managedNotification.create({ data: { customerId, eventKey: `document-attachment:${doc.id}`,
-          channel: delivery, audience: "CUSTOMER", message: "A shipment document is available." }, select: { id: true } });
+          channel: delivery, audience: "CUSTOMER", telegramLocationId, message: "A shipment document is available." }, select: { id: true } });
         return notification.id;
       }
       await queueManagedEvent(tx, customerId, `document:${doc.id}`, "DOCUMENT");
@@ -368,10 +396,11 @@ export async function sendSavedManagedDocumentAction(_: ManagedState, form: Form
     const customerId = id.parse(form.get("customerId")), documentId = id.parse(form.get("documentId"));
     const delivery = z.enum(["EMAIL", "TELEGRAM"]).parse(form.get("delivery"));
     const doc = await prisma.managedShipmentDocument.findFirst({ where: { id: documentId,
-      shipment: { customerId, customer: { managedOperations: true, isActive: true } } }, select: { id: true } });
+      shipment: { customerId, customer: { managedOperations: true, isActive: true } } }, select: { id: true, shipment: { select: { locationId: true, deliveryLocationId: true } } } });
     if (!doc) throw new Error("Document not found for this client.");
+    const telegramLocationId = await documentTelegramLocation(delivery, form.get("telegramTarget"), doc.shipment, customerId);
     const notification = await prisma.managedNotification.create({ data: { customerId, eventKey: `document-attachment:${doc.id}:${randomBytes(12).toString("hex")}`,
-      channel: delivery, audience: "CUSTOMER", message: "A shipment document is available." }, select: { id: true } });
+      channel: delivery, audience: "CUSTOMER", telegramLocationId, message: "A shipment document is available." }, select: { id: true } });
     return deliverDocumentNotification(notification.id, delivery);
   } catch (error) { return failure(error); }
 }
@@ -384,7 +413,7 @@ export async function correctManagedMeasurementsAction(_: ManagedState, form: Fo
     await prisma.$transaction(async tx => {
       const shipment = await tx.managedShipment.findFirst({ where: { customerId, awb, customer: { managedOperations: true, isActive: true } }, include: { invoiceLine: true } });
       if (!shipment || shipment.invoiceLine) throw new Error("Shipment not found or already included in an invoice.");
-      await tx.managedShipment.update({ where: { id: shipment.id }, data: measurements });
+      await tx.managedShipment.update({ where: { id: shipment.id }, data: { ...measurements, billingReview: Prisma.DbNull } });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     refresh(); return { ok: true, message: "Package measurements updated." };
   } catch (error) { return failure(error); }

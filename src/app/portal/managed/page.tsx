@@ -9,7 +9,7 @@ import { formatPaisa } from "@/lib/managed-pricing";
 
 export default async function ManagedPortalPage({ searchParams }: { searchParams: Promise<{ awb?: string }> }) {
   const { customerId } = await requireCustomerSession();
-  const customer = await prisma.customer.findFirst({ where: { id: customerId, managedOperations: true, isActive: true }, include: { locations: { orderBy: { code: "asc" } }, managedTelegram: true } });
+  const customer = await prisma.customer.findFirst({ where: { id: customerId, managedOperations: true, isActive: true }, include: { locations: { orderBy: { code: "asc" }, include: { managedTelegram: { select: { chatId: true } } } }, managedTelegram: true } });
   if (!customer) notFound();
   const { awb } = await searchParams;
   const [shipments, requests, invoices] = await Promise.all([
@@ -23,7 +23,12 @@ export default async function ManagedPortalPage({ searchParams }: { searchParams
       {customer.gstin && <p>GSTIN · {customer.gstin}</p>}<h3 className="font-medium">Saved locations</h3>
       {customer.locations.map(l => <p key={l.id} className="text-sm">{l.locationId} · {l.name} · {l.address}, {l.city} {l.pincode}</p>)}
     </section>
-    <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-3">Telegram notifications</h2><TelegramConnection linked={!!customer.managedTelegram?.chatId}/></section>
+    <section className="rounded-card border border-border bg-surface p-5 space-y-4"><h2 className="h-section">Telegram connections</h2>
+      <div><h3 className="font-semibold">Main admin chat</h3><TelegramConnection linked={!!customer.managedTelegram?.chatId}/></div>
+      {customer.locations.map(l => <div key={l.id} className="border-t border-border pt-3"><h3 className="font-semibold">{l.locationId} · {l.name}</h3>
+        <TelegramConnection locationId={l.id} linked={!!l.managedTelegram?.chatId}/></div>)}
+      <p className="text-xs text-ink-2">Location chats can access shipments involving that location. The main chat can access the whole account.</p>
+    </section>
     <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-3">Invoices</h2>{invoices.map(i => <p key={i.id} className="py-2"><a className="text-accent underline" href={`/portal/managed/invoices/${i.id}`}>{i.number}</a> · {i.status} · ₹{formatPaisa(i.totalPaisa)}</p>)}{!invoices.length && <p className="text-sm">No issued invoices.</p>}</section>
     <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Request a booking</h2>{customer.locations.length ? <RequestBooking locations={customer.locations}/> : <p className="text-sm">Contact operations to add a pickup location.</p>}</section>
     <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-3">Booking requests</h2>{requests.map(r => <div key={r.id} className="space-y-2 border-t border-border py-3 text-sm"><strong>{r.status}</strong><div className="grid gap-3 sm:grid-cols-2"><LocationSummary label="Pickup" value={r.pickupSnapshot ?? r.location}/><LocationSummary label="Delivery" value={r.deliverySnapshot ?? r.deliveryLocation}/></div><PackageSummary value={r}/><p className="whitespace-pre-wrap">{r.details}</p>{r.shipment && <p className="text-success">DTDC AWB {r.shipment.awb}</p>}</div>)}{!requests.length && <p className="text-sm text-ink-2">No booking requests yet.</p>}</section>

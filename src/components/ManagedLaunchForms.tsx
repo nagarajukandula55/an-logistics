@@ -2,8 +2,8 @@
 import { useActionState, useState, useTransition } from "react";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
-import { saveManagedRateAction, draftManagedInvoiceAction, changeManagedInvoiceAction } from "@/lib/actions/managed-billing";
-import { createManagedTelegramLink, disconnectManagedTelegram } from "@/lib/actions/managed-telegram";
+import { saveManagedRateAction, draftManagedInvoiceAction, changeManagedInvoiceAction, reviewDirectShipmentBillingAction, sendManagedInvoiceAction } from "@/lib/actions/managed-billing";
+import { createManagedTelegramLink, disconnectManagedTelegram, createLocationTelegramLink, disconnectLocationTelegram } from "@/lib/actions/managed-telegram";
 import { dispatchManagedAction, resolveManagedNotificationAction } from "@/lib/actions/managed-notifications";
 import type { ManagedState } from "@/lib/actions/managed-operations";
 
@@ -27,12 +27,29 @@ export function BillingSetup({ customerId, customer, rate, bizFlow = false }: {
   ];
   return <div className="grid gap-6 lg:grid-cols-2">{!bizFlow && <Form action={saveManagedRateAction} label="Save billing settings"><input type="hidden" name="customerId" value={customerId}/>
     {fields.map(([name, label, value, type]) => <Field key={name} label={String(label)}><Input name={String(name)} type={String(type)} defaultValue={value} step={type === "number" ? "0.01" : undefined} required={name !== "gstin"}/></Field>)}
-  </Form>}<Form action={draftManagedInvoiceAction} label="Create draft invoice"><input type="hidden" name="customerId" value={customerId}/><p className="text-sm">Includes unbilled shipments delivered within the India-time date range.{bizFlow && " Each shipment needs an approved MLB quote."}</p><Field label="Delivered from"><Input name="from" type="date" required/></Field><Field label="Delivered through"><Input name="to" type="date" required/></Field></Form></div>;
+  </Form>}{!bizFlow && <Form action={reviewDirectShipmentBillingAction} label="Save shipment billing review"><input type="hidden" name="customerId" value={customerId}/>
+    <p className="text-sm">Review each direct-client shipment before invoicing. The current rate is saved with the review.</p>
+    <Field label="Shipment AWB"><Input name="awb" required/></Field>
+    <Field label="Declared value (INR)"><Input name="declaredValue" type="number" min="0.01" step="0.01" required/></Field>
+    <Field label="Insurance required"><select className="input" name="insuranceRequired" required defaultValue=""><option value="">Select</option><option value="yes">Yes, 2.5%</option><option value="no">No</option></select></Field>
+    <Field label="Agreed additional charges (INR)"><Input name="extras" type="number" min="0" step="0.01" defaultValue="0" required/></Field>
+    <Field label="Charge reason / review note"><Input name="reason" maxLength={300}/></Field>
+    <label className="text-sm"><input type="checkbox" name="verified" value="yes" required/> I verified the shipment, agreed rate and charges.</label>
+  </Form>}<Form action={draftManagedInvoiceAction} label="Create draft invoice"><input type="hidden" name="customerId" value={customerId}/><p className="text-sm">Includes unbilled shipments delivered within the India-time date range.{bizFlow ? " Each shipment needs an approved MLB quote." : " Each shipment needs a billing review."}</p><Field label="Delivered from"><Input name="from" type="date" required/></Field><Field label="Delivered through"><Input name="to" type="date" required/></Field></Form></div>;
 }
 export function InvoiceAction({ id, operation, bankVerification = false, claimRef }: { id: string; operation: "ISSUE" | "PAID" | "DELETE"; bankVerification?: boolean; claimRef?: string | null }) {
   return <Form action={changeManagedInvoiceAction} label={operation === "ISSUE" ? "Issue invoice" : operation === "PAID" ? "Record payment" : "Delete draft"}><input type="hidden" name="invoiceId" value={id}/><input type="hidden" name="operation" value={operation}/>{operation === "PAID" && <>
     <Field label="Payment reference"><Input name="paymentRef" defaultValue={claimRef ?? ""} required/></Field>
     {bankVerification && <label className="text-sm"><input type="checkbox" name="bankVerified" value="yes" required/> Full amount verified in bank statement</label>}</>}</Form>;
+}
+export function SendInvoice({ id, hasPdf }: { id: string; hasPdf: boolean }) {
+  return <Form action={sendManagedInvoiceAction} label="Send invoice"><input type="hidden" name="invoiceId" value={id}/>
+    <label className="text-sm">Delivery channel<select className="input" name="channel"><option value="EMAIL">Billing email</option><option value="TELEGRAM">Main admin Telegram chat</option></select></label>
+    {!hasPdf && <><Field label="Invoice PDF (optional, up to 4 MB)"><Input name="invoicePdf" type="file" accept="application/pdf"/></Field>
+    <label className="text-xs"><input type="checkbox" name="verifiedPdf" value="yes"/> I verified the uploaded PDF matches this issued invoice.</label></>}
+    {hasPdf && <a className="text-accent underline" href={`/api/managed-invoice-pdf/${id}`}>Download saved PDF</a>}
+    <p className="text-xs">The secure link and summary are sent automatically. An uploaded or previously saved PDF is attached. Use Print / Save PDF on the invoice to create a copy.</p>
+  </Form>;
 }
 export function RejectPaymentClaim({ id }: { id: string }) {
   return <Form action={changeManagedInvoiceAction} label="Reject reference and allow resubmission">
@@ -40,13 +57,13 @@ export function RejectPaymentClaim({ id }: { id: string }) {
     <label className="text-sm"><input type="checkbox" name="confirmed" value="yes" required/> Reference could not be verified</label>
   </Form>;
 }
-export function TelegramConnection({ linked }: { linked: boolean }) {
+export function TelegramConnection({ linked, locationId }: { linked: boolean; locationId?: string }) {
   const [url, setUrl] = useState(""), [error, setError] = useState("");
   const [pending, start] = useTransition();
-  function create(kind: "personal" | "group") { start(async () => { try { const r = await createManagedTelegramLink(kind); setUrl(r.url); setError(""); } catch { setError("Telegram is unavailable. Contact operations."); } }); }
+  function create(kind: "personal" | "group") { start(async () => { try { const r = locationId ? await createLocationTelegramLink(locationId, kind) : await createManagedTelegramLink(kind); setUrl(r.url); setError(""); } catch { setError("Telegram is unavailable. Contact operations."); } }); }
   return <div className="space-y-3"><p className="text-sm">{linked ? "Telegram is linked." : "No Telegram chat linked."} Links expire after 15 minutes.</p>
     <div className="flex flex-wrap gap-3"><Button type="button" loading={pending} onClick={() => create("personal")}>Link personal chat</Button><Button type="button" loading={pending} onClick={() => create("group")}>Link group</Button>
-    {linked && <button type="button" className="underline text-sm" onClick={() => start(async () => { await disconnectManagedTelegram(); setUrl(""); })}>Disconnect</button>}</div>
+    {linked && <button type="button" className="underline text-sm" onClick={() => start(async () => { if (locationId) await disconnectLocationTelegram(locationId); else await disconnectManagedTelegram(); setUrl(""); })}>Disconnect</button>}</div>
     {url && <a href={url} target="_blank" rel="noreferrer" className="text-accent underline">Open Telegram to finish linking</a>}{error && <p role="alert">{error}</p>}</div>;
 }
 export function NotificationControls({ items }: { items: { id: string; status: string; channel: string; audience: string; lastError: string | null }[] }) {

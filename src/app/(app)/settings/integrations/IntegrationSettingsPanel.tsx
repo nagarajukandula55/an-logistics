@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Field";
-import { saveEmailIntegrationAction, saveTelegramIntegrationAction, testResendIntegrationAction, testTelegramIntegrationAction, configureTelegramWebhookAction, checkTelegramConnectionAction } from "@/lib/actions/admin-integrations";
+import { saveEmailIntegrationAction, saveTelegramIntegrationAction, testResendIntegrationAction, testTelegramIntegrationAction, configureTelegramWebhookAction, checkTelegramConnectionAction, migrateShipmentDocumentsToDriveAction, migrateInvoiceQrToDriveAction } from "@/lib/actions/admin-integrations";
 
 type Status = {
   email: { configured: boolean; source: string; sender: string; hasApiKey: boolean; hasReplyTo: boolean };
@@ -28,6 +28,12 @@ export function IntegrationSettingsPanel({ status, webhookUrl }: { status: Statu
   }
 
   return <div className="flex flex-col gap-8">
+    <section className="flex flex-col gap-3">
+      <h3 className="font-semibold text-ink">Google Drive document storage</h3>
+      <p className="text-sm text-ink-2">New shipment documents are saved to the configured Drive folder. Migrate up to three older database files per run. Copies are verified before database bytes are removed.</p>
+      <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" loading={pending} onClick={() => run(() => migrateShipmentDocumentsToDriveAction())}>Migrate and verify older documents</Button>
+        <Button type="button" variant="secondary" loading={pending} onClick={() => run(() => migrateInvoiceQrToDriveAction())}>Migrate and verify invoice QR images</Button></div>
+    </section>
     <section className="flex flex-col gap-4">
       <div><h3 className="font-semibold text-ink">Resend email</h3><p className="text-sm text-ink-2">Use Resend for agreements, notifications, and custom customer emails to any valid recipient address.</p></div>
       <form action={(fd) => run(() => saveEmailIntegrationAction(fd))} className="grid gap-3 sm:grid-cols-2">
