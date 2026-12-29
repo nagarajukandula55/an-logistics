@@ -82,17 +82,43 @@ export function RateScheduleViewer({ matrices }: { matrices: RateMatrix[] }) {
   const choices = serviceMatrices.filter((matrix) => !activeLevel || matrix.levelCode === activeLevel);
   const [matrixId, setMatrixId] = useState("");
   const matrix = choices.find((item) => item.id === matrixId) ?? choices[0];
-  const weights = matrix ? [...new Map(matrix.rows.map((row) => [`${row.minWeightKg}|${row.maxWeightKg}`, { min: row.minWeightKg, max: row.maxWeightKg }])).values()].sort((a, b) => a.min - b.min) : [];
-  const lanes = [...new Set((matrix?.rows ?? []).map((row) => row.lane))].sort((a, b) => laneLabel(a).localeCompare(laneLabel(b)));
+  const allWeights = matrix ? [...new Map(matrix.rows.map((row) => [`${row.minWeightKg}|${row.maxWeightKg}`, { min: row.minWeightKg, max: row.maxWeightKg }])).values()].sort((a, b) => a.min - b.min) : [];
+  const allLanes = [...new Set((matrix?.rows ?? []).map((row) => row.lane))].sort((a, b) => laneLabel(a).localeCompare(laneLabel(b)));
+  const [tableFilters, setTableFilters] = useState({ matrixId: "", destination: "ALL", weight: "ALL" });
+  const currentFilters = tableFilters.matrixId === matrix?.id ? tableFilters : { destination: "ALL", weight: "ALL" };
+  const destinationFilter = currentFilters.destination;
+  const weightFilter = currentFilters.weight;
+  const setDestinationFilter = (destination: string) => setTableFilters({ matrixId: matrix?.id ?? "", destination, weight: weightFilter });
+  const setWeightFilter = (weight: string) => setTableFilters({ matrixId: matrix?.id ?? "", destination: destinationFilter, weight });
+  const activeDestination = allLanes.includes(destinationFilter) ? destinationFilter : "ALL";
+  const activeWeight = allWeights.some((weight) => `${weight.min}|${weight.max}` === weightFilter) ? weightFilter : "ALL";
+  const lanes = activeDestination === "ALL" ? allLanes : allLanes.filter((lane) => lane === activeDestination);
+  const weights = activeWeight === "ALL" ? allWeights : allWeights.filter((weight) => `${weight.min}|${weight.max}` === activeWeight);
+  function resetTableFilters() { setTableFilters({ matrixId: matrix?.id ?? "", destination: "ALL", weight: "ALL" }); }
   const rate = (lane: string, min: number, max: number) => { const row = matrix?.rows.find((item) => item.lane === lane && item.minWeightKg === min && item.maxWeightKg === max); if (!row || !matrix) return null; return matrix.matrixType === "MLB_REVERSE" ? mlbSafeSellRate({ costPrice: row.costPrice, weightBasis: row.weightBasis, minWeightKg: min, maxWeightKg: max, pickupChargePerKg: matrix.pickupChargePerKg, pickupMinimumCharge: matrix.pickupMinimumCharge, bookCost: matrix.bookCost, fuelSurchargePercent: matrix.fuelSurchargePercent, includesFuelSurcharge: matrix.includesFuelSurcharge }) : row.costPrice * 2; };
   const selectClass = "mt-1 h-10 w-full rounded-control border border-slate-300 bg-white px-3 text-sm text-slate-900 shadow-sm";
-  const reset = (nextCategory: CategoryId) => { setCategory(nextCategory); setSegment(""); setService(""); setLevel(""); setMatrixId(""); };
+  const reset = (nextCategory: CategoryId) => { setCategory(nextCategory); setSegment(""); setService(""); setLevel(""); setMatrixId(""); resetTableFilters(); };
 
   if (!visibleMatrices.length) return null;
   return <section className="rounded-card border border-border bg-surface p-4">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold text-ink">Cost-based reference (2× cost)</h3><p className="mt-1 max-w-3xl text-xs text-ink-3">MLB figures include the 55% uplift for FSC, a conservative pickup allowance and known book cost. GST is added separately. Actual booking prices come from the signed customer card or published sell card.</p></div><span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-medium text-ink-2">{visibleMatrices.length} schedules</span></div>
     <div className="mt-4 flex flex-wrap gap-2">{categories.map((item) => <button key={item} type="button" onClick={() => reset(item)} className={`rounded-control border px-4 py-2 text-left text-sm font-medium ${category === item ? "border-accent bg-accent-soft text-ink" : "border-border bg-surface-2 text-ink-2"}`}>{categoryInfo[item].label}</button>)}</div>
     <div className="mt-4 grid gap-3 md:grid-cols-3">
+      {matrix && <>
+        <label className="text-xs font-medium text-ink-2">Destination / zone
+          <select value={activeDestination} onChange={(event) => setDestinationFilter(event.target.value)} className={selectClass}>
+            <option value="ALL">All destinations</option>
+            {allLanes.map((lane) => <option key={lane} value={lane}>{laneLabel(lane)}</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-medium text-ink-2">Weight range
+          <select value={activeWeight} onChange={(event) => setWeightFilter(event.target.value)} className={selectClass}>
+            <option value="ALL">All weights</option>
+            {allWeights.map((weight) => <option key={`${weight.min}|${weight.max}`} value={`${weight.min}|${weight.max}`}>{weightLabel(weight.min, weight.max)}</option>)}
+          </select>
+        </label>
+        <div className="flex items-end"><button type="button" onClick={resetTableFilters} className="rounded-control border border-border px-3 py-2 text-sm text-ink-2">Clear table filters</button></div>
+      </>}
       {category !== "B2B_ECOM" && segments.length > 1 && <label className="text-xs font-medium text-ink-2">Provider / category<select value={activeSegment} onChange={(event) => { setSegment(event.target.value); setService(""); setLevel(""); setMatrixId(""); }} style={{ colorScheme: "light" }} className={selectClass}>{segments.map((item) => <option className="bg-white text-slate-900" key={item} value={item}>{segmentLabel(item)}</option>)}</select></label>}
       <label className="text-xs font-medium text-ink-2">Service<select value={activeService} onChange={(event) => { setService(event.target.value); setLevel(""); setMatrixId(""); }} style={{ colorScheme: "light" }} className={selectClass}>{services.map((item) => <option className="bg-white text-slate-900" key={item} value={item}>{serviceLabel(item)}</option>)}</select></label>
       {category !== "B2B_ECOM" && levels.length > 0 && <label className="text-xs font-medium text-ink-2">Level<select value={activeLevel} onChange={(event) => { setLevel(event.target.value); setMatrixId(""); }} style={{ colorScheme: "light" }} className={selectClass}>{levels.map((item) => <option className="bg-white text-slate-900" key={item}>{item}</option>)}</select></label>}

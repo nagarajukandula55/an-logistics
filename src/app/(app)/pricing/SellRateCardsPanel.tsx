@@ -54,32 +54,36 @@ function displayCardName(name: string) {
 function RateSlabTable({ slabs }: { slabs: Slab[] }) {
   const [query, setQuery] = useState("");
   const [weightFilter, setWeightFilter] = useState("ALL");
-  const grouped = new Map<string, { min: number; max: number; rows: Slab[] }>();
-  for (const slab of slabs) {
-    const key = `${slab.minWeightKg}|${slab.maxWeightKg}`;
-    const existing = grouped.get(key);
-    if (existing) existing.rows.push(slab);
-    else grouped.set(key, { min: slab.minWeightKg, max: slab.maxWeightKg, rows: [slab] });
-  }
-  const groups = [...grouped.values()].sort((a, b) => a.min - b.min);
-  const matches = (zone: string) => displayZone(zone).toLowerCase().includes(query.trim().toLowerCase());
+  const [page, setPage] = useState(0);
+  const groups = [...new Map(slabs.map((slab) => [
+    `${slab.minWeightKg}|${slab.maxWeightKg}`,
+    { min: slab.minWeightKg, max: slab.maxWeightKg },
+  ])).entries()].sort((a, b) => a[1].min - b[1].min || a[1].max - b[1].max);
+  const rows = slabs.filter((slab) =>
+    (weightFilter === "ALL" || weightFilter === `${slab.minWeightKg}|${slab.maxWeightKg}`)
+    && (displayZone(slab.zone) + " " + slab.zone).toLowerCase().includes(query.trim().toLowerCase())
+  ).sort((a, b) => displayZone(a.zone).localeCompare(displayZone(b.zone)) || a.minWeightKg - b.minWeightKg);
+  const pageSize = 25;
+  const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
+  const currentPage = Math.min(page, lastPage);
   return <div className="mt-4 flex flex-col gap-4">
     <div className="grid gap-3 rounded-control border border-border bg-surface-2 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-      <Field label="Search zone"><Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search City, Region, Andhra Pradesh..." /></Field>
-      <Field label="Weight slab"><select value={weightFilter} onChange={(event) => setWeightFilter(event.target.value)} className="h-10 rounded-control border border-border bg-surface px-3 text-sm text-ink"><option value="ALL">All weight slabs</option>{groups.map((group) => <option key={`${group.min}-${group.max}`} value={`${group.min}|${group.max}`}>{displayWeight(group.min, group.max)}</option>)}</select></Field>
+      <Field label="Search zone"><Input value={query} onChange={(event) => { setQuery(event.target.value); setPage(0); }} placeholder="e.g. City or Region" /></Field>
+      <Field label="Weight range"><select value={weightFilter} onChange={(event) => { setWeightFilter(event.target.value); setPage(0); }} className="h-10 rounded-control border border-border bg-surface px-3 text-sm text-ink"><option value="ALL">All weights</option>{groups.map(([key, group]) => <option key={key} value={key}>{displayWeight(group.min, group.max)}</option>)}</select></Field>
     </div>
-    {groups.filter((group) => weightFilter === "ALL" || weightFilter === `${group.min}|${group.max}`).map((group) => {
-      const rows = group.rows.filter((slab) => matches(slab.zone)).sort((a, b) => a.zone.localeCompare(b.zone));
-      if (rows.length === 0) return null;
-      const zones = [...new Set(rows.map((row) => row.zone))].sort((a, b) => a.localeCompare(b));
-      return <div key={`${group.min}-${group.max}`} className="overflow-hidden rounded-control border border-border">
-        <div className="flex items-center justify-between border-b border-border bg-surface-2 px-3 py-2"><span className="text-sm font-semibold text-ink">Weight: {displayWeight(group.min, group.max)}</span><span className="text-xs text-ink-3">{rows.length} zones</span></div>
-        <div className="overflow-x-auto"><table className="min-w-full text-left text-sm">
-          <thead className="text-xs uppercase tracking-wide text-ink-3"><tr><th className="sticky left-0 bg-surface px-3 py-2 font-medium">Weight slab</th>{zones.map((zone) => <th key={zone} className="whitespace-nowrap px-3 py-2 text-right font-medium">{displayZone(zone)}</th>)}</tr></thead>
-          <tbody className="divide-y divide-border"><tr className="text-ink-2"><td className="sticky left-0 bg-surface px-3 py-2 font-medium">{displayWeight(group.min, group.max)}</td>{zones.map((zone) => { const slab = rows.find((item) => item.zone === zone); return <td key={zone} className="whitespace-nowrap px-3 py-2 text-right font-semibold tabular">{slab ? `Rs. ${slab.price.toFixed(2)}` : "—"}</td>; })}</tr></tbody>
-        </table></div>
-      </div>;
-    })}
+    <div className="overflow-hidden rounded-control border border-border">
+      <div className="overflow-x-auto"><table className="min-w-full text-left text-sm">
+        <thead className="bg-surface-2 text-xs text-ink-2"><tr><th scope="col" className="px-3 py-3">Destination / zone</th><th scope="col" className="px-3 py-3">Weight range</th><th scope="col" className="px-3 py-3 text-right">Selling price</th></tr></thead>
+        <tbody className="divide-y divide-border">
+          {rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((slab) => <tr key={slab.id}><td className="px-3 py-3 font-medium text-ink">{displayZone(slab.zone)}</td><td className="px-3 py-3 text-ink-2">{displayWeight(slab.minWeightKg, slab.maxWeightKg)}</td><td className="whitespace-nowrap px-3 py-3 text-right font-semibold text-ink tabular">Rs. {slab.price.toFixed(2)}</td></tr>)}
+          {!rows.length && <tr><td colSpan={3} className="px-3 py-5 text-center text-ink-2">No matching rates. Change or clear the filters.</td></tr>}
+        </tbody>
+      </table></div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-ink-2">
+        <span>{rows.length ? currentPage * pageSize + 1 : 0}–{Math.min((currentPage + 1) * pageSize, rows.length)} of {rows.length} rates</span>
+        <div className="flex gap-2"><button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)} className="rounded border border-border px-3 py-1 disabled:opacity-40">Previous</button><button type="button" disabled={currentPage >= lastPage} onClick={() => setPage(currentPage + 1)} className="rounded border border-border px-3 py-1 disabled:opacity-40">Next</button></div>
+      </div>
+    </div>
   </div>;
 }
 
