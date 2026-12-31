@@ -15,6 +15,7 @@ import { determineZone } from "@/lib/zone";
 import { escapeTelegramHtml, notifyOpsTelegram } from "@/lib/telegram";
 import { isGoogleDriveConfigured } from "@/lib/google-drive";
 import { importBytesAsManagedFile, importUrlAsManagedFile } from "@/lib/managed-files";
+import { ORDER_NEXT_STATUS } from "@/lib/order-status-transitions";
 
 const createOrderSchema = z.object({
   tenantId: z.string().optional(),
@@ -192,14 +193,6 @@ export async function assignDriverVehicleAction(formData: FormData) {
   revalidatePath("/vehicles");
 }
 
-const NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus[]>> = {
-  ASSIGNED: [OrderStatus.PICKED_UP, OrderStatus.CANCELLED],
-  PICKED_UP: [OrderStatus.IN_TRANSIT],
-  IN_TRANSIT: [OrderStatus.OUT_FOR_DELIVERY],
-  OUT_FOR_DELIVERY: [OrderStatus.DELIVERED, OrderStatus.FAILED],
-  CREATED: [OrderStatus.CANCELLED],
-};
-
 const advanceSchema = z.object({
   orderId: z.string().min(1),
   status: z.enum(Object.values(OrderStatus) as [string, ...string[]]),
@@ -219,7 +212,7 @@ export async function advanceOrderStatusAction(formData: FormData) {
   const order = await prisma.order.findUnique({ where: { id: orderId } });
   if (!order || (!isStaff && order.tenantId !== tenantId)) throw new Error("Order not found");
 
-  const allowed = NEXT_STATUS[order.status] ?? [];
+  const allowed = ORDER_NEXT_STATUS[order.status] ?? [];
   if (!allowed.includes(status)) {
     throw new Error(`Cannot move order from ${order.status} to ${status}`);
   }
@@ -352,4 +345,3 @@ export async function capturePodAction(formData: FormData) {
   revalidatePath("/vehicles");
 }
 
-export const ORDER_NEXT_STATUS = NEXT_STATUS;

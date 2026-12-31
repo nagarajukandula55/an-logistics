@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { OrderStatus } from "@prisma/client";
-import { advanceOrderStatusAction, ORDER_NEXT_STATUS } from "@/lib/actions/orders";
+import { advanceOrderStatusAction } from "@/lib/actions/orders";
+import { ORDER_NEXT_STATUS } from "@/lib/order-status-transitions";
 import { Button } from "@/components/ui/Button";
 import { orderStatusLabel } from "@/components/ui/Badge";
 
