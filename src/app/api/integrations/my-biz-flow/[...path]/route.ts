@@ -93,7 +93,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ path: s
     if (path[0] === "payment-claim") {
       const input = body as { partnerRef?: unknown };
       const partnerRef = partnerRefSchema.parse(input.partnerRef), d = paymentClaimSchema.parse(body);
-      const instructions = partnerPaymentInstructions();
+      const instructions = await partnerPaymentInstructions();
       if (!instructions || (d.method === "UPI" && !instructions.upiId)) return json({ error: "Payment instructions are unavailable." }, 409);
       const connection = await prisma.bizFlowConnection.findUnique({ where: { partnerRef }, include: { customer: { select: { isActive: true } } } });
       if (connection?.status !== "ACTIVE" || !connection.customerId || !connection.customer?.isActive) return json({ error: "Service is not active." }, 409);

@@ -20,7 +20,7 @@ Reviewed: 31 December 2026. This is a source and CI review of `codex/ui-flow-aud
 ## Required release gates
 
 1. Finish the PR quality check and production build. Run a migrated test database acceptance pass; mocked unit tests do not prove database or provider behavior.
-2. Confirm deployment secrets and connection tests for DTDC, Zoho Sign, Resend, Telegram, Drive, accounting, wallet and scheduled jobs. The Settings overview shows some readiness states; many credentials still require deployment configuration.
+2. Confirm deployment secrets and connection tests for DTDC, Zoho Sign, Resend, Telegram, Drive, accounting, wallet and scheduled jobs. The Settings overview shows some readiness states. Partner payment instructions can be changed from the admin UI; many provider credentials still require deployment configuration.
 3. Walk through the customer and employee paths in the deployed browser, including error states and mobile layouts. No signed-in browser was available to this review.
 4. Test at least one controlled transaction for booking, tracking, cancellation or failure, invoice and payment reconciliation. Use the configured test or sandbox accounts.
 5. Resolve remaining UI access gaps: large creation dropdowns need searchable selectors; dispatch, users, documents, pricing and the client operations history need server filters and pagination.

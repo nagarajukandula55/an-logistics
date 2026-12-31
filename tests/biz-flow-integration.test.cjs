@@ -67,7 +67,7 @@ test("payment claims require a bounded reference and supported method", () => {
   const source = fs.readFileSync(path.join(__dirname, "../src/lib/biz-flow-payment.ts"), "utf8");
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const payment = { exports: {} };
-  vm.runInNewContext(code, { module: payment, exports: payment.exports, require, process });
+  vm.runInNewContext(code, { module: payment, exports: payment.exports, require: name => name === "@/lib/integration-settings" ? { getPaymentInstructionsConfig: async () => ({}) } : require(name), process });
   const schema = payment.exports.paymentClaimSchema;
   assert.equal(schema.safeParse({ invoiceId: "inv1", reference: "utr123456", method: "UPI" }).success, true);
   assert.equal(schema.safeParse({ invoiceId: "inv1", reference: "123", method: "UPI" }).success, false);

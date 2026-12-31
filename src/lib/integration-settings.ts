@@ -14,7 +14,8 @@ export type TelegramIntegrationConfig = {
   opsGroupChatId?: string;
 };
 
-type IntegrationKey = "EMAIL" | "TELEGRAM";
+type IntegrationKey = "EMAIL" | "TELEGRAM" | "PAYMENT";
+export type PaymentInstructionsConfig = { beneficiary: string; bankName: string; accountNumber: string; ifsc: string; upiId: string };
 
 async function readStored(key: IntegrationKey): Promise<Record<string, string>> {
   const row = await prisma.integrationConfig.findUnique({ where: { key } });
@@ -85,4 +86,21 @@ export async function getIntegrationStatus() {
     email: { configured: Boolean(email.resendApiKey && email.emailFrom), source: email.source, sender: email.emailFrom, hasApiKey: Boolean(email.resendApiKey), hasReplyTo: Boolean(email.emailReplyTo) },
     telegram: { configured: Boolean(telegram.botToken && telegram.botUsername), source: telegram.source, botUsername: telegram.botUsername, hasToken: Boolean(telegram.botToken), hasWebhookSecret: Boolean(telegram.webhookSecret), opsGroupChatId: telegram.opsGroupChatId },
   };
+}
+
+export async function getPaymentInstructionsConfig(): Promise<PaymentInstructionsConfig & { source: "database" | "environment" | "missing" }> {
+  const stored = await readStored("PAYMENT");
+  const config = {
+    beneficiary: stored.beneficiary || process.env.AN_PAYMENT_BENEFICIARY || "",
+    bankName: stored.bankName || process.env.AN_PAYMENT_BANK_NAME || "",
+    accountNumber: stored.accountNumber || process.env.AN_PAYMENT_ACCOUNT_NUMBER || "",
+    ifsc: stored.ifsc || process.env.AN_PAYMENT_IFSC || "",
+    upiId: stored.upiId || process.env.AN_PAYMENT_UPI_ID || "",
+  };
+  const ready = Boolean(config.beneficiary && config.bankName && config.accountNumber && config.ifsc);
+  return { ...config, source: ready ? Object.keys(stored).length ? "database" : "environment" : "missing" };
+}
+
+export async function savePaymentInstructionsConfig(config: PaymentInstructionsConfig) {
+  await saveStored("PAYMENT", config);
 }
