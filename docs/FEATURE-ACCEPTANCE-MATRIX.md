@@ -1,0 +1,28 @@
+# Feature acceptance matrix
+
+Reviewed 31 December 2026 on the Vercel Preview for `codex/ui-flow-audit`. This tracks observed behavior, not inferred completeness. A page loading is only a smoke check; the actions in that page need separate results.
+
+| Area | Admin UI load | Action test | Remaining acceptance work |
+| --- | --- | --- | --- |
+| Dashboard and navigation | Passed | Links to core screens opened | Employee and customer navigation, mobile widths |
+| Shipment intake | Passed | Labeled test order `AN-MYBBXEWQ4GHHWI` created; detail and register verified | Customer booking, input failures, edit/cancel, duplicate submit |
+| Public tracking | Passed | Created event and test route visible | Courier updates, returns, proof of delivery |
+| Dispatch and self fleet | Passed | Search/filter empty result verified | No drivers or vehicles exist; assignment and state transitions untested |
+| Courier partners and coverage | Passed | Courier list opened | No connected courier services test pincode; quote, booking, label and webhook untested |
+| Rates, pricing and TAT | Passed | Walk-in quote calculated for a 1 kg document, invalid pincode blocked by the form, TAT lookup returned a clear unavailable result | Compare quote to agreement and actual charge; no full route TAT schedule is active, so import and promised TAT are unverified |
+| Booking requests and managed clients | Passed | Screens opened | Request, approval, spreadsheet import, location, documents and notifications |
+| Partner application, quotation, agreement | Passed | Registers and review controls opened | Submit application, send proposal, sign, activate, renewal/rejection |
+| Documents and customer emails | Passed | Screens opened | Template preview, upload/download access, send and delivery result |
+| Team and client accounts | Passed | Registers opened | Create/invite, roles, deactivation, tenant isolation, password recovery |
+| Invoices and settlements | Passed | Screens opened | Generate, review, issue, refund, reconcile and print with controlled amounts |
+| Accounting invoice review | Access gate triggered for this admin | Direct visit showed server error; clear access state committed | Test with designated reviewer and invoice in REVIEW |
+| Settings and integrations | Passed | Settings overview and payment form opened | Preview provider variables mostly absent; save, connection tests, webhooks and scheduler |
+| My Biz Flow partners | Passed | Directory opened | Partner auth, import, rates, booking, billing and disablement |
+| Customer portal | Admin redirected to dashboard | Not tested with customer session | Booking, orders, wallet, invoices, managed account, documents; no customer login is available yet |
+| Employee access | Not tested with employee session | Not tested | Role limits, lists, workflows and mobile layout; no employee login is available yet |
+
+## Test environment limits
+
+Vercel scopes `DATABASE_URL` to both Production and Preview, so the test order is in the shared database. The owner confirmed there are no live users and authorized test changes. Preview lacks most production provider variables. Real courier, signing, payment, email and Telegram delivery tests require test provider accounts and transaction-specific approval where applicable.
+
+The PR CI runs TypeScript, lint, unit tests and a Next production build. Those checks do not replace browser transaction tests or external-provider acceptance.
