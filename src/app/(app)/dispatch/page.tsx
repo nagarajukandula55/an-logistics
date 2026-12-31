@@ -9,7 +9,7 @@ import { requireTenantSession } from "@/lib/tenant";
 import { Pagination, parsePage } from "@/components/ui/Pagination";
 
 const PAGE_SIZE = 20;
-const ACTIVE_STATUSES = [OrderStatus.ASSIGNED, OrderStatus.PICKED_UP, OrderStatus.IN_TRANSIT, OrderStatus.OUT_FOR_DELIVERY];
+const ACTIVE_STATUSES: OrderStatus[] = [OrderStatus.ASSIGNED, OrderStatus.PICKED_UP, OrderStatus.IN_TRANSIT, OrderStatus.OUT_FOR_DELIVERY];
 export default async function DispatchPage({ searchParams }: { searchParams: Promise<{ q?: string; pendingPage?: string; activePage?: string; activeStatus?: string }> }) {
   const { tenantId, isStaff } = await requireTenantSession();
   const tenantFilter = isStaff ? {} : { tenantId };
