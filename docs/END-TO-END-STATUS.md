@@ -21,7 +21,7 @@ Reviewed: 31 December 2026. This covers source, CI, and a read-only walkthrough 
 
 1. Finish the PR quality check and production build. Run a migrated test database acceptance pass; mocked unit tests do not prove database or provider behavior.
 2. Confirm deployment secrets and connection tests for DTDC, Zoho Sign, Resend, Telegram, Drive, accounting, wallet and scheduled jobs. The Settings overview shows some readiness states. Partner payment instructions can be changed from the admin UI; many provider credentials still require deployment configuration.
-3. Deploy the draft PR to staging, then walk through customer and employee roles, error states, and mobile layouts. A signed-in production admin browser was available for read-only checks; it still runs the older UI. The live `/settings` overview returned 404, while the PR adds that page.
+3. Complete a signed-in customer and employee role walkthrough, including error states and mobile layouts. Vercel deployed the PR to a Preview URL and the signed-in admin UI passed read-only smoke checks. The production site still runs the older UI; live `/settings` returned 404, while the preview page loaded.
 4. Test at least one controlled transaction for booking, tracking, cancellation or failure, invoice and payment reconciliation. Use the configured test or sandbox accounts.
 5. Resolve remaining UI access gaps: large creation dropdowns need searchable selectors; pricing rate cards nested under individual tenants and customers can still grow without their own page controls. The main customer and employee registers now have filters and pagination, but a signed-in walkthrough is needed to confirm every role can reach and use them.
 
@@ -36,3 +36,10 @@ The previous `PROJECT-STATUS.md` was reviewed in November and includes older sco
 - Dispatch showed one waiting test order and no drivers or vehicles. Its detail page had no delivery pincode, so no serviceable courier branch could be selected. No assignment was made.
 - Courier partners listed DTDC and Shiprocket as active. This does not establish that a live booking API is working.
 - Billing showed no invoices. No invoice, payment, or settlement was generated.
+
+## Vercel Preview observations
+
+- Vercel marked the `codex/ui-flow-audit` deployment Ready. The signed-in admin dashboard, Settings overview, payment instructions, dispatch, onboarding, pricing, and managed clients pages loaded.
+- Preview Settings reported email, Telegram, Zoho Sign, Drive, scheduler, accounting, wallet, and payment instructions as needing setup. The UI alone cannot establish whether provider configuration is present in the Preview environment.
+- A dispatch search for a nonexistent tracking code returned zero results. Its empty message incorrectly said all new orders had been assigned; the message was corrected in a follow-up commit.
+- The preview showed the same existing test order and contacted application as production. Verify that Preview uses an isolated database before creating test clients, shipments, invoices, or other records there. No records were changed in this walkthrough.
