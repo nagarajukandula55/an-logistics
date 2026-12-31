@@ -31,6 +31,7 @@ export async function GET(req: Request) {
       fulfillmentType: OrderFulfillmentType.COURIER_PARTNER,
       providerRef: { not: null },
       courierPartnerId: { not: null },
+      courierPartner: { apiConfig: { is: { provider: "DTDC", isActive: true } } },
       status: { notIn: TERMINAL_STATUSES },
       updatedAt: { lt: staleBefore },
     },
