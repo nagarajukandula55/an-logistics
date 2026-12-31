@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import { dispatchOrderStatusNotifications } from "@/lib/webhooks";
-import { mapDtdcStatus } from "@/lib/courier-providers/dtdc-status";
+import { mapDtdcStatus, shouldApplyDtdcStatus } from "@/lib/courier-providers/dtdc-status";
 
 // DTDC's "Consignment Status Webhook" (Shipsy platform) pushes status
 // updates here. Confirmed against the "Order Status Update Request" SCHEMA
@@ -54,7 +54,7 @@ export async function POST(req: Request) {
     // delivery failure on our end, so there's nothing to retry.
     return NextResponse.json({ success: true, ignored: true, message: "No matching order for this AWB" });
   }
-  if (order.status === mapped) {
+  if (!shouldApplyDtdcStatus(order.status, mapped)) {
     return NextResponse.json({ success: true, unchanged: true });
   }
 

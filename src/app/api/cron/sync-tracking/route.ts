@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCourierProvider } from "@/lib/courier-providers/registry";
-import { mapDtdcStatus } from "@/lib/courier-providers/dtdc-status";
+import { mapDtdcStatus, shouldApplyDtdcStatus } from "@/lib/courier-providers/dtdc-status";
 import { dispatchOrderStatusNotifications } from "@/lib/webhooks";
 import { OrderStatus, OrderFulfillmentType } from "@prisma/client";
 
@@ -58,7 +58,7 @@ export async function GET(req: Request) {
     try {
       const result = await provider.trackShipment(order.courierPartner, order.providerRef);
       const mapped = mapDtdcStatus(result.status);
-      if (!mapped || mapped === order.status) continue;
+      if (!mapped || !shouldApplyDtdcStatus(order.status, mapped)) continue;
 
       const updatedOrder = await prisma.order.update({
         where: { id: order.id },
