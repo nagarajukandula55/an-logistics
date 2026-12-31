@@ -1,4 +1,5 @@
-import { requireAccountingReviewer } from "@/lib/accounting-invoice-review";
+import { isAccountingReviewer } from "@/lib/accounting-invoice-review";
+import { requireTenantSession } from "@/lib/tenant";
 import { prisma } from "@/lib/prisma";
 import { formatPaisa } from "@/lib/managed-pricing";
 import { AccountingEInvoiceControls } from "@/components/AccountingEInvoiceControls";
@@ -6,7 +7,10 @@ import { Pagination, parsePage } from "@/components/ui/Pagination";
 
 const PAGE_SIZE = 20;
 export default async function AccountingInvoiceReviewPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string }> }) {
-  await requireAccountingReviewer();
+  const { session, isStaff } = await requireTenantSession();
+  if (!isAccountingReviewer(session.user.id, isStaff)) {
+    return <div className="space-y-3"><h1 className="h-page">Accounting invoice review</h1><p className="text-sm text-ink-2">This page is available to designated accounting reviewers. Ask an administrator to add your user ID to the reviewer configuration.</p></div>;
+  }
   const params = await searchParams;
   const q = params.q?.trim().slice(0, 100);
   const where = { status: "REVIEW", ...(q ? { number: { contains: q, mode: "insensitive" as const } } : {}) };
