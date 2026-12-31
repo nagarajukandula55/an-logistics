@@ -25,9 +25,15 @@ export function NewOrderForm({
 }) {
   const isStaff = tenants.length > 0;
   const [selectedTenantId, setSelectedTenantId] = useState(defaultTenantId);
+  const [tenantQuery, setTenantQuery] = useState("");
+  const [customerQuery, setCustomerQuery] = useState("");
   const [state, formAction, pending] = useActionState(createOrderAction, initialState);
   const [allCustomers, setCustomers] = useState(initialCustomers);
   const customers = isStaff ? allCustomers.filter((c) => c.tenantId === selectedTenantId) : allCustomers;
+  const visibleCustomers = customers.filter((c) => !customerQuery || `${c.name} ${c.phone ?? ""}`.toLowerCase().includes(customerQuery.toLowerCase()));
+  const visibleTenants = tenants.filter((t) => !tenantQuery || t.name.toLowerCase().includes(tenantQuery.toLowerCase()));
+  const shownCustomers = visibleCustomers.slice(0, 100);
+  const shownTenants = visibleTenants.slice(0, 100);
   const [selectedCustomerId, setSelectedCustomerId] = useState(customers[0]?.id ?? "");
   const [showNewCustomer, setShowNewCustomer] = useState(initialCustomers.length === 0);
   const [newCustomerName, setNewCustomerName] = useState("");
@@ -81,6 +87,7 @@ export function NewOrderForm({
         <Card>
           <CardBody className="flex flex-col gap-4">
             <h2 className="h-section">Tenant</h2>
+            <Input aria-label="Search tenants" placeholder="Search tenants" value={tenantQuery} onChange={(e) => setTenantQuery(e.target.value)} />
             <Field label="Tenant" htmlFor="tenantId" required>
               <Select
                 id="tenantId"
@@ -88,13 +95,15 @@ export function NewOrderForm({
                 value={selectedTenantId}
                 onChange={(e) => setSelectedTenantId(e.target.value)}
               >
-                {tenants.map((t) => (
+                {tenants.filter((t) => t.id === selectedTenantId && !shownTenants.some((item) => item.id === t.id)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                {shownTenants.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
                   </option>
                 ))}
               </Select>
             </Field>
+            {visibleTenants.length > 100 && <p className="text-xs text-ink-3">Showing the first 100 matches. Refine the search to find a tenant.</p>}
           </CardBody>
         </Card>
       )}
@@ -104,7 +113,9 @@ export function NewOrderForm({
           <h2 className="h-section">Customer</h2>
 
           {!showNewCustomer ? (
-            <div className="flex items-end gap-2">
+            <div className="flex flex-col gap-2">
+              <Input aria-label="Search customers" placeholder="Search customers by name or phone" value={customerQuery} onChange={(e) => setCustomerQuery(e.target.value)} />
+              <div className="flex items-end gap-2">
               <Field label="Customer" htmlFor="customerId" required className="flex-1">
                 <Select
                   id="customerId"
@@ -114,7 +125,8 @@ export function NewOrderForm({
                   invalid={!!errors.customerId}
                 >
                   {customers.length === 0 && <option value="">No customers yet</option>}
-                  {customers.map((c) => (
+                  {customers.filter((c) => c.id === selectedCustomerId && !shownCustomers.some((item) => item.id === c.id)).map((c) => <option key={c.id} value={c.id}>{c.name} {c.phone ? `· ${c.phone}` : ""}</option>)}
+                  {shownCustomers.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} {c.phone ? `· ${c.phone}` : ""}
                     </option>
@@ -124,6 +136,8 @@ export function NewOrderForm({
               <Button type="button" variant="secondary" onClick={() => setShowNewCustomer(true)}>
                 <Plus className="size-4" /> New
               </Button>
+              </div>
+              {visibleCustomers.length > 100 && <p className="text-xs text-ink-3">Showing the first 100 matches. Refine the search to find a customer.</p>}
             </div>
           ) : (
             <div className="flex flex-col gap-3 rounded-control border border-border bg-surface-2 p-3">

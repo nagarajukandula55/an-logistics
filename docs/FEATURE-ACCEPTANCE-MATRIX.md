@@ -5,7 +5,7 @@ Reviewed 31 December 2026 on the Vercel Preview for `codex/ui-flow-audit`. This 
 | Area | Admin UI load | Action test | Remaining acceptance work |
 | --- | --- | --- | --- |
 | Dashboard and navigation | Passed | Links to core screens opened; broken COD/revenue tile destination corrected | Employee and customer navigation, mobile widths; retest corrected tiles on latest Preview |
-| Shipment intake | Passed | Labeled test order `AN-MYBBXEWQ4GHHWI` created; detail and register verified | Customer booking, input failures, edit/cancel, duplicate submit |
+| Shipment intake | Passed | Labeled test order `AN-MYBBXEWQ4GHHWI` created; detail and register verified; tenant/customer selectors made searchable | Customer booking, input failures, edit/cancel, duplicate submit; retest selector search in Preview |
 | Public tracking | Passed | Created event and test route visible; DTDC update isolation and stale-event guards added in source | Live courier push/poll, returns, proof of delivery |
 | Dispatch and self fleet | Passed | Search/filter empty result verified | No drivers or vehicles exist; assignment and state transitions untested |
 | Courier partners and coverage | Passed | Courier list opened | No connected courier services test pincode; quote, booking, label and webhook untested |
