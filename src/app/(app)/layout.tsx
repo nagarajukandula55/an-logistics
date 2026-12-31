@@ -1,14 +1,11 @@
-import { redirect } from "next/navigation";
-import { auth } from "@/auth";
+import { requireTenantSession } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 import { AppNav } from "@/components/AppNav";
 import { isAccountingReviewer } from "@/lib/accounting-invoice-review";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
-  if (session.user.role === "CUSTOMER") redirect("/portal");
+  const { session } = await requireTenantSession();
 
   return (
     <div className="min-h-screen bg-bg flex flex-col lg:flex-row">

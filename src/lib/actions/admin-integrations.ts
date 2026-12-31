@@ -1,9 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
-import { auth } from "@/auth";
+import { requireTenantSession } from "@/lib/tenant";
 import { sendEmailWithResult } from "@/lib/email";
 import { getEmailConfig, getIntegrationStatus, getTelegramConfig, saveEmailConfig, saveTelegramConfig } from "@/lib/integration-settings";
 import { sendRawTelegramMessage } from "@/lib/telegram";
@@ -13,8 +12,7 @@ import { downloadFileFromGoogleDrive, isGoogleDriveConfigured, uploadFileToGoogl
 import { Prisma } from "@prisma/client";
 
 async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
+  const { session } = await requireTenantSession();
   if (session.user.role !== "ADMIN") throw new Error("Only administrators can manage integrations");
   return session;
 }

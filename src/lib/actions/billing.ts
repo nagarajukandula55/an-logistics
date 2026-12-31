@@ -1,10 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/auth";
+import { requireTenantSession } from "@/lib/tenant";
 import { InvoiceStatus, OrderStatus, SettlementStatus, TelegramNotificationEvent } from "@prisma/client";
 import { syncInvoiceToAccounting, syncSettlementToAccounting } from "@/lib/accounting-sync";
 import { escapeTelegramHtml, notifyOpsTelegram } from "@/lib/telegram";
@@ -13,8 +12,7 @@ import { parseBillingPeriod, isCompleteFortnight } from "@/lib/billing-period";
 export type ActionState = { ok: boolean; error?: string };
 
 async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
+  const { session } = await requireTenantSession();
   if (session.user.role !== "ADMIN") throw new Error("Only admins can manage billing");
   return session;
 }

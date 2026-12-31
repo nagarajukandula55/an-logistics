@@ -53,7 +53,7 @@ const PROGRESS: Partial<Record<OrderStatus, number>> = {
 };
 
 export function shouldApplyDtdcStatus(current: OrderStatus, next: OrderStatus): boolean {
-  if (current === next || [OrderStatus.DELIVERED, OrderStatus.CANCELLED, OrderStatus.FAILED].includes(current)) return false;
+  if (current === next || current === OrderStatus.DELIVERED || current === OrderStatus.CANCELLED || current === OrderStatus.FAILED) return false;
   if (next === OrderStatus.DELIVERED || next === OrderStatus.CANCELLED || next === OrderStatus.FAILED) return true;
   return (PROGRESS[next] ?? -1) > (PROGRESS[current] ?? -1);
 }

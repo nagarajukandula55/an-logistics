@@ -6,7 +6,7 @@ Reviewed 31 December 2026 on the Vercel Preview for `codex/ui-flow-audit`. This 
 | --- | --- | --- | --- |
 | Dashboard and navigation | Passed | Links to core screens opened; broken COD/revenue tile destination corrected | Employee and customer navigation, mobile widths; retest corrected tiles on latest Preview |
 | Shipment intake | Passed | Labeled test order `AN-MYBBXEWQ4GHHWI` created; detail and register verified | Customer booking, input failures, edit/cancel, duplicate submit |
-| Public tracking | Passed | Created event and test route visible | Courier updates, returns, proof of delivery |
+| Public tracking | Passed | Created event and test route visible; DTDC update isolation and stale-event guards added in source | Live courier push/poll, returns, proof of delivery |
 | Dispatch and self fleet | Passed | Search/filter empty result verified | No drivers or vehicles exist; assignment and state transitions untested |
 | Courier partners and coverage | Passed | Courier list opened | No connected courier services test pincode; quote, booking, label and webhook untested |
 | Rates, pricing and TAT | Passed | Walk-in quote calculated for a 1 kg document, invalid pincode blocked by the form, TAT lookup returned a clear unavailable result | Compare quote to agreement and actual charge; no full route TAT schedule is active, so import and promised TAT are unverified |

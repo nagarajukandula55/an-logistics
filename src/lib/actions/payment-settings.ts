@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { auth } from "@/auth";
+import { requireTenantSession } from "@/lib/tenant";
 import { savePaymentInstructionsConfig } from "@/lib/integration-settings";
 
 const schema = z.object({
@@ -15,8 +15,8 @@ const schema = z.object({
 });
 
 export async function savePaymentInstructionsAction(_state: { ok: boolean; error?: string }, formData: FormData) {
-  const session = await auth();
-  if (!session?.user || session.user.role !== "ADMIN") return { ok: false, error: "Administrator access required." };
+  const { session } = await requireTenantSession();
+  if (session.user.role !== "ADMIN") return { ok: false, error: "Administrator access required." };
   const parsed = schema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check payment details." };
   await savePaymentInstructionsConfig({ beneficiary: parsed.data.beneficiary, bankName: parsed.data.bankName, accountNumber: parsed.data.accountNumber, ifsc: parsed.data.ifsc, upiId: parsed.data.upiId });

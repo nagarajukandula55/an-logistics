@@ -1,18 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import crypto from "crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/auth";
+import { requireTenantSession } from "@/lib/tenant";
 import { TenantStatus, TenantType } from "@prisma/client";
 
 export type ActionState = { ok: boolean; error?: string };
 
 async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
+  const { session } = await requireTenantSession();
   if (session.user.role !== "ADMIN") {
     throw new Error("Only admins can manage tenants");
   }
