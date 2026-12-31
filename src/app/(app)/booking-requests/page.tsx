@@ -5,6 +5,7 @@ import { requireManagedOperations } from "@/lib/managed-access";
 import { BookingDocuments, ConfirmRequest, ReviewManagedGoods } from "@/components/ManagedForms";
 import { LocationSummary } from "@/components/LocationSummary";
 import { PackageSummary } from "@/components/PackageSummary";
+import { Pagination, parsePage } from "@/components/ui/Pagination";
 
 export const dynamic = "force-dynamic";
 const pageSize = 25;
@@ -13,21 +14,21 @@ export default async function BookingRequestsPage({ searchParams }: { searchPara
   const params = await searchParams;
   const status = ["REQUESTED", "CONFIRMED", "ALL"].includes(params.status ?? "") ? params.status! : "REQUESTED";
   const search = (params.search ?? "").trim().slice(0, 100);
-  const page = Math.max(1, Math.min(100000, Number.parseInt(params.page ?? "1", 10) || 1));
   const base: Prisma.ManagedBookingRequestWhereInput = { customer: { managedOperations: true, isActive: true },
     ...(search ? { OR: [{ customer: { name: { contains: search, mode: "insensitive" } } },
       { customer: { logisticsId: { contains: search, mode: "insensitive" } } },
       { shipment: { awb: { contains: search, mode: "insensitive" } } }] } : {}) };
   const where = { ...base, ...(status === "ALL" ? {} : { status }) };
-  const [requested, confirmed, total, requests] = await Promise.all([
+  const [requested, confirmed, total] = await Promise.all([
     prisma.managedBookingRequest.count({ where: { ...base, status: "REQUESTED" } }),
     prisma.managedBookingRequest.count({ where: { ...base, status: "CONFIRMED" } }),
     prisma.managedBookingRequest.count({ where }),
-    prisma.managedBookingRequest.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * pageSize, take: pageSize,
+  ]);
+  const page = Math.min(parsePage(params.page), Math.max(1, Math.ceil(total / pageSize)));
+  const requests = await prisma.managedBookingRequest.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * pageSize, take: pageSize,
       include: { customer: { select: { id: true, name: true, logisticsId: true } }, location: true, deliveryLocation: true,
         bizFlowRequest: { select: { partnerRef: true, quoteApprovedAt: true } },
-        shipment: { select: { awb: true, status: true, documents: { select: { id: true, name: true }, orderBy: { createdAt: "desc" } } } } } }),
-  ]);
+        shipment: { select: { awb: true, status: true, documents: { select: { id: true, name: true }, orderBy: { createdAt: "desc" } } } } } });
   const href = (nextStatus: string, nextPage = 1) => `/booking-requests?${new URLSearchParams({ status: nextStatus, ...(search ? { search } : {}), page: String(nextPage) })}`;
   return <div className="mx-auto max-w-6xl space-y-5">
     <header><p className="eyebrow">Operations</p><h1 className="h-page">Booking requests</h1>
@@ -61,7 +62,6 @@ export default async function BookingRequestsPage({ searchParams }: { searchPara
           {r.bizFlowRequest.quoteApprovedAt ? "Review approved pricing" : "Review My Biz Flow pricing"}</Link></p>}
         <BookingDocuments customerId={r.customer.id} awb={r.shipment.awb} documents={r.shipment.documents}/></>}
     </article>)}
-    <div className="flex items-center gap-4 text-sm">{page > 1 && <Link className="text-accent underline" href={href(status, page - 1)}>Previous</Link>}
-      <span>Page {page} · {total} requests</span>{page * pageSize < total && <Link className="text-accent underline" href={href(status, page + 1)}>Next</Link>}</div>
+    <Pagination basePath="/booking-requests" page={page} total={total} pageSize={pageSize} params={{ status, search }}/>
   </div>;
 }
