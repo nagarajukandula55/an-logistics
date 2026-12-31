@@ -4,7 +4,7 @@ Reviewed 31 December 2026 on the Vercel Preview for `codex/ui-flow-audit`. This 
 
 | Area | Admin UI load | Action test | Remaining acceptance work |
 | --- | --- | --- | --- |
-| Dashboard and navigation | Passed | Links to core screens opened | Employee and customer navigation, mobile widths |
+| Dashboard and navigation | Passed | Links to core screens opened; broken COD/revenue tile destination corrected | Employee and customer navigation, mobile widths; retest corrected tiles on latest Preview |
 | Shipment intake | Passed | Labeled test order `AN-MYBBXEWQ4GHHWI` created; detail and register verified | Customer booking, input failures, edit/cancel, duplicate submit |
 | Public tracking | Passed | Created event and test route visible | Courier updates, returns, proof of delivery |
 | Dispatch and self fleet | Passed | Search/filter empty result verified | No drivers or vehicles exist; assignment and state transitions untested |
@@ -13,13 +13,13 @@ Reviewed 31 December 2026 on the Vercel Preview for `codex/ui-flow-audit`. This 
 | Booking requests and managed clients | Passed | Screens opened | Request, approval, spreadsheet import, location, documents and notifications |
 | Partner application, quotation, agreement | Passed | Registers and review controls opened | Submit application, send proposal, sign, activate, renewal/rejection |
 | Documents and customer emails | Passed | Screens opened | Template preview, upload/download access, send and delivery result |
-| Team and client accounts | Passed | Registers opened | Create/invite, roles, deactivation, tenant isolation, password recovery |
+| Team and client accounts | Passed | Audit CUSTOMER and STAFF logins created in their intended tenants and verified in Team list | Role sign-in and actions, invitations, deactivation, tenant isolation, password recovery; remove only audit-created accounts and records after testing |
 | Invoices and settlements | Passed | Screens opened | Generate, review, issue, refund, reconcile and print with controlled amounts |
 | Accounting invoice review | Access gate triggered for this admin | Direct visit showed server error; clear access state committed | Test with designated reviewer and invoice in REVIEW |
 | Settings and integrations | Passed | Settings overview and payment form opened | Preview provider variables mostly absent; save, connection tests, webhooks and scheduler |
 | My Biz Flow partners | Passed | Directory opened | Partner auth, import, rates, booking, billing and disablement |
-| Customer portal | Admin redirected to dashboard | Not tested with customer session | Booking, orders, wallet, invoices, managed account, documents; no customer login is available yet |
-| Employee access | Not tested with employee session | Not tested | Role limits, lists, workflows and mobile layout; no employee login is available yet |
+| Customer portal | Admin redirected to dashboard | Audit CUSTOMER account exists; sign-in still required | Booking, orders, wallet, invoices, managed account, documents |
+| Employee access | Not tested with employee session | Audit STAFF account exists; sign-in still required | Role limits, lists, workflows and mobile layout |
 
 ## Test environment limits
 

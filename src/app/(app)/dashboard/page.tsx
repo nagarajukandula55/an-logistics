@@ -154,8 +154,8 @@ export default async function DashboardPage() {
       </div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <StatTile label="Cancelled / failed" value={cancelledCount.toLocaleString("en-IN")} href="/orders?status=CANCELLED" />
-        <StatTile label="COD collected (delivered)" value={`₹${codCollected.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`} />
-        <StatTile label="Revenue charged (delivered)" value={`₹${revenueCharged.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`} />
+        <StatTile label="COD collected (delivered)" value={`₹${codCollected.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`} href="/orders?status=DELIVERED" />
+        <StatTile label="Revenue charged (delivered)" value={`₹${revenueCharged.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`} href="/orders?status=DELIVERED" />
         <StatTile label="Courier partners used" value={courierData.length.toLocaleString("en-IN")} href="/couriers" />
       </div>
 
@@ -206,7 +206,7 @@ export default async function DashboardPage() {
   );
 }
 
-function StatTile({ label, value, href = "/billing" }: { label: string; value: string; href?: string }) {
+function StatTile({ label, value, href }: { label: string; value: string; href: string }) {
   return (
     <Link href={href} className="block rounded-card transition hover:-translate-y-0.5 focus:outline-none focus:ring-2 focus:ring-accent">
     <Card>
