@@ -23,6 +23,6 @@ Reviewed: 31 December 2026. This is a source and CI review of `codex/ui-flow-aud
 2. Confirm deployment secrets and connection tests for DTDC, Zoho Sign, Resend, Telegram, Drive, accounting, wallet and scheduled jobs. The Settings overview shows some readiness states. Partner payment instructions can be changed from the admin UI; many provider credentials still require deployment configuration.
 3. Walk through the customer and employee paths in the deployed browser, including error states and mobile layouts. No signed-in browser was available to this review.
 4. Test at least one controlled transaction for booking, tracking, cancellation or failure, invoice and payment reconciliation. Use the configured test or sandbox accounts.
-5. Resolve remaining UI access gaps: large creation dropdowns need searchable selectors; dispatch, users, documents, pricing and the client operations history need server filters and pagination.
+5. Resolve remaining UI access gaps: large creation dropdowns need searchable selectors; pricing rate cards nested under individual tenants and customers can still grow without their own page controls. The main customer and employee registers now have filters and pagination, but a signed-in walkthrough is needed to confirm every role can reach and use them.
 
 The previous `PROJECT-STATUS.md` was reviewed in November and includes older scope notes. Use this report for the current release decision.
