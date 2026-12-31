@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { Truck, Package, Users, LogOut, Handshake, ShieldCheck, Building2, Receipt, LayoutDashboard, Tag, FileSignature, Send, PanelLeftClose, PanelLeftOpen, FileChartColumn, Files, Clock3 } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -32,6 +32,7 @@ const ADMIN_LINKS = [
 ];
 
 const SETTINGS_LINKS = [
+  { href: "/settings", label: "Settings overview", icon: ShieldCheck },
   { href: "/settings/integrations", label: "Email & Telegram setup", icon: Send },
   { href: "/settings/telegram-notifications", label: "Telegram event routing", icon: Send },
 ];
@@ -39,9 +40,18 @@ const SETTINGS_LINKS = [
 function NavLinks({ links, collapsed }: { links: typeof LINKS; collapsed: boolean }) {
   const pathname = usePathname();
   return <nav className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">{links.map(({ href, label, icon: Icon }) => {
-    const active = pathname === href || pathname.startsWith(href + "/");
+    const active = pathname === href || (href !== "/settings" && pathname.startsWith(href + "/"));
     return <Link key={href} href={href} title={collapsed ? label : undefined} className={cn("flex shrink-0 items-center gap-3 rounded-control px-3 py-2 text-sm font-medium transition-colors", collapsed && "justify-center", active ? "bg-accent-soft text-accent" : "text-ink-2 hover:bg-surface-2 hover:text-ink")}><Icon className="size-4" />{!collapsed && label}</Link>;
   })}</nav>;
+}
+
+function MobileNav({ links }: { links: typeof LINKS }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const selected = links.filter(link => pathname === link.href || pathname.startsWith(link.href + "/")).sort((a, b) => b.href.length - a.href.length)[0]?.href ?? "/dashboard";
+  return <select aria-label="Navigate operations" value={selected} onChange={event => router.push(event.target.value)} className="w-full min-w-0 rounded-control border border-border bg-surface px-3 py-2 text-sm font-medium text-ink">
+    {links.map(link => <option key={link.href} value={link.href}>{link.label}</option>)}
+  </select>;
 }
 
 export function AppNav({ userName, role, internal, accountingReviewer }: { userName: string; role: string; internal: boolean; accountingReviewer: boolean }) {
@@ -65,6 +75,6 @@ export function AppNav({ userName, role, internal, accountingReviewer }: { userN
       </>}
       <div className="mt-auto border-t border-border pt-4">{!collapsed && <><p className="truncate px-3 text-sm text-ink">{userName}</p><p className="px-3 text-xs text-ink-3">{role}</p></>}<form action={signOutAction} className="mt-3"><button type="submit" className={cn("flex w-full items-center gap-2 rounded-control px-3 py-2 text-sm text-ink-2 hover:bg-surface-2", collapsed && "justify-center")} title="Sign out"><LogOut className="size-4" />{!collapsed && "Sign out"}</button></form></div>
     </aside>
-    <header className="border-b border-border bg-surface lg:hidden"><div className="flex min-h-16 items-center gap-4 px-4"><Link href="/dashboard" aria-label="AN Logistics dashboard" className="shrink-0 rounded-lg bg-white px-2 py-0.5 shadow-sm"><Image src="/an-group-logistics.png" alt="AN Logistics" width={100} height={64} className="h-10 w-auto object-contain" /></Link><div className="min-w-0 flex-1"><NavLinks links={allLinks} collapsed={false} /></div><form action={signOutAction}><button type="submit" className="rounded-control p-2 text-ink-2 hover:bg-surface-2" title="Sign out"><LogOut className="size-4" /></button></form></div></header>
+    <header className="border-b border-border bg-surface lg:hidden"><div className="flex min-h-16 items-center gap-3 px-4"><Link href="/dashboard" aria-label="AN Logistics dashboard" className="shrink-0 rounded-lg bg-white px-2 py-0.5 shadow-sm"><Image src="/an-group-logistics.png" alt="AN Logistics" width={100} height={64} className="h-10 w-auto object-contain" /></Link><div className="min-w-0 flex-1"><MobileNav links={allLinks} /></div><form action={signOutAction}><button type="submit" className="rounded-control p-2 text-ink-2 hover:bg-surface-2" title="Sign out" aria-label="Sign out"><LogOut className="size-4" /></button></form></div></header>
   </>;
 }

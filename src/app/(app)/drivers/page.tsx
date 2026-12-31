@@ -6,15 +6,24 @@ import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { NewDriverForm } from "./NewDriverForm";
 import { DriverRow } from "./DriverRow";
+import { DriverStatus, Prisma } from "@prisma/client";
+import { Pagination, parsePage } from "@/components/ui/Pagination";
 
-export default async function DriversPage() {
+const PAGE_SIZE = 25;
+export default async function DriversPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string; status?: string }> }) {
   const { session, tenantId, isStaff } = await requireTenantSession();
   if (!["ADMIN", "DISPATCHER"].includes(session.user.role)) redirect("/orders");
+  const params = await searchParams;
+  const q = params.q?.trim().slice(0, 100);
+  const status = Object.values(DriverStatus).includes(params.status as DriverStatus) ? params.status as DriverStatus : undefined;
+  const where: Prisma.DriverWhereInput = { ...(isStaff ? {} : { tenantId }), ...(status ? { status } : {}), ...(q ? { OR: [{ user: { name: { contains: q, mode: "insensitive" } } }, { phone: { contains: q } }, { licenseNo: { contains: q, mode: "insensitive" } }] } : {}) };
+  const total = await prisma.driver.count({ where });
+  const page = Math.min(parsePage(params.page), Math.max(1, Math.ceil(total / PAGE_SIZE)));
 
   const drivers = await prisma.driver.findMany({
-    where: isStaff ? {} : { tenantId },
+    where,
     include: { user: true, vehicle: true, tenant: true },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE,
   });
   const tenants = isStaff
     ? await prisma.tenant.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } })
@@ -23,11 +32,12 @@ export default async function DriversPage() {
   return (
     <div>
       <PageHeader eyebrow="Fleet" title="Drivers" description="Driver accounts used for dispatch and login." />
+      <form action="/drivers" className="mb-4 flex flex-wrap items-center gap-2 text-sm"><input name="q" aria-label="Search drivers" defaultValue={q} placeholder="Name, phone or license" className="rounded-control border border-border px-3 py-2"/><select name="status" aria-label="Driver status" defaultValue={status ?? ""} className="rounded-control border border-border bg-surface px-3 py-2"><option value="">All statuses</option>{Object.values(DriverStatus).map(item => <option key={item} value={item}>{item.replaceAll("_", " ")}</option>)}</select><button className="rounded-control border border-border px-3 py-2 text-accent">Apply filters</button></form>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2">
           {drivers.length === 0 ? (
-            <EmptyState kind="empty" title="No drivers yet" description="Add a driver to start dispatching orders." />
+            <EmptyState kind="empty" title={q || status ? "No drivers match" : "No drivers yet"} description={q || status ? "Try another search or status." : "Add a driver to start dispatching orders."} />
           ) : (
             <Card className="overflow-hidden">
               <div className="overflow-x-auto">
@@ -52,6 +62,7 @@ export default async function DriversPage() {
               </div>
             </Card>
           )}
+          <div className="mt-4"><Pagination basePath="/drivers" page={page} total={total} pageSize={PAGE_SIZE} params={{ q, status }} /></div>
         </div>
 
         <NewDriverForm tenants={tenants} />
