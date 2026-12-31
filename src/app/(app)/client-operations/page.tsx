@@ -16,16 +16,25 @@ import { GST_STATES } from "@/lib/gst-state-codes";
 import { ExternalPartnerApproval } from "@/components/ExternalPartnerApproval";
 import { activationSchema } from "@/lib/biz-flow-integration";
 import { Pagination, parsePage } from "@/components/ui/Pagination";
+import type { Prisma } from "@prisma/client";
 
 const PAGE_SIZE = 20;
-export default async function ClientOperationsPage({ searchParams }: { searchParams: Promise<{ customer?: string; requestsPage?: string; invoicesPage?: string; shipmentsPage?: string; notificationsPage?: string }> }) {
+const CUSTOMER_PREVIEW_SIZE = 50;
+const customerSelect = { id: true, logisticsId: true, sourceSystem: true, sourceReference: true, name: true, managedOperations: true,
+  billingName: true, billingAddress: true, billingEmail: true, billingState: true, gstin: true, email: true, phone: true } satisfies Prisma.CustomerSelect;
+export default async function ClientOperationsPage({ searchParams }: { searchParams: Promise<{ customer?: string; clientQ?: string; requestsPage?: string; invoicesPage?: string; shipmentsPage?: string; notificationsPage?: string }> }) {
   const { session } = await requireManagedOperations();
   const isAdmin = session.user.role === "ADMIN";
   const params = await searchParams;
   const { customer: selected } = params;
-  const customers = await prisma.customer.findMany({ where: { isActive: true }, select: { id: true, logisticsId: true, sourceSystem: true, sourceReference: true, name: true, managedOperations: true,
-    billingName: true, billingAddress: true, billingEmail: true, billingState: true, gstin: true, email: true, phone: true }, orderBy: { name: "asc" } });
-  const customer = customers.find(c => c.id === selected && c.managedOperations);
+  const clientQ = params.clientQ?.trim().slice(0, 100);
+  const customerWhere: Prisma.CustomerWhereInput = { isActive: true, ...(clientQ ? { OR: [{ name: { contains: clientQ, mode: "insensitive" } }, { logisticsId: { contains: clientQ, mode: "insensitive" } }, { email: { contains: clientQ, mode: "insensitive" } }] } : {}) };
+  const [customers, customerMatchTotal, customer] = await Promise.all([
+    prisma.customer.findMany({ where: customerWhere, select: customerSelect, orderBy: [{ name: "asc" }, { id: "asc" }], take: CUSTOMER_PREVIEW_SIZE }),
+    prisma.customer.count({ where: customerWhere }),
+    selected ? prisma.customer.findFirst({ where: { id: selected, managedOperations: true, isActive: true }, select: customerSelect }) : Promise.resolve(null),
+  ]);
+  const managedOptions = customer && !customers.some(c => c.id === customer.id) ? [customer, ...customers.filter(c => c.managedOperations)] : customers.filter(c => c.managedOperations);
   if (isAdmin && customer) await syncPendingPrepayments(customer.id);
   const [requestTotal, invoiceTotal, shipmentTotal, notificationTotal] = customer ? await Promise.all([
     prisma.managedBookingRequest.count({ where: { customerId: customer.id } }),
@@ -37,7 +46,7 @@ export default async function ClientOperationsPage({ searchParams }: { searchPar
   const invoicePage = Math.min(parsePage(params.invoicesPage), Math.max(1, Math.ceil(invoiceTotal / PAGE_SIZE)));
   const shipmentPage = Math.min(parsePage(params.shipmentsPage), Math.max(1, Math.ceil(shipmentTotal / PAGE_SIZE)));
   const notificationPage = Math.min(parsePage(params.notificationsPage), Math.max(1, Math.ceil(notificationTotal / PAGE_SIZE)));
-  const otherPages = { requestsPage: params.requestsPage, invoicesPage: params.invoicesPage, shipmentsPage: params.shipmentsPage, notificationsPage: params.notificationsPage };
+  const otherPages = { clientQ, requestsPage: params.requestsPage, invoicesPage: params.invoicesPage, shipmentsPage: params.shipmentsPage, notificationsPage: params.notificationsPage };
   const [pendingExternal, externalLinks] = await Promise.all([
     isAdmin ? prisma.externalPartnerRegistration.findMany({ where: { status: "PENDING" }, include: { customer: { select: { logisticsId: true } } }, orderBy: { createdAt: "desc" } }) : Promise.resolve([]),
     customer ? prisma.externalPartnerRegistration.findMany({ where: { customerId: customer.id, status: "ACTIVE" }, select: { sourceSystem: true, externalReference: true } }) : Promise.resolve([]),
@@ -59,6 +68,7 @@ export default async function ClientOperationsPage({ searchParams }: { searchPar
     <header><p className="eyebrow">Operations</p><h1 className="h-page">Managed clients</h1><p className="mt-2 text-sm text-ink-2">Manage existing clients, locations, DTDC spreadsheets and booking requests without the signed-agreement workflow.</p></header>
     {isAdmin && <Link href="/biz-flow-partners" className="text-accent underline">My Biz Flow partner approvals</Link>}
     <Link href="/booking-requests" className="text-accent underline">Open all booking requests</Link>
+    <form action="/client-operations" className="flex flex-wrap items-center gap-2 text-sm">{customer && <input type="hidden" name="customer" value={customer.id}/>}<input name="clientQ" aria-label="Search clients" defaultValue={clientQ} placeholder="Client name, Logistics ID, or email" className="min-w-64 rounded-control border border-border px-3 py-2"/><button className="rounded-control border border-border px-3 py-2 text-accent">Search clients</button><span className="text-ink-2">Showing {customers.length} of {customerMatchTotal} matching active clients</span></form>
     {isAdmin && !!pendingExternal.length && <section className="rounded-card border border-border bg-surface p-5 space-y-4"><h2 className="h-section">External partner registrations</h2>
       {pendingExternal.map(r => { const data = activationSchema.safeParse(r.submittedData); return <article key={r.id} className="border-t border-border pt-3 space-y-2">
         <p><strong>{r.sourceSystem} / {r.externalReference}</strong> · {r.requestedLogisticsId || r.customer?.logisticsId || "Pending"}</p>
@@ -68,7 +78,7 @@ export default async function ClientOperationsPage({ searchParams }: { searchPar
     {isAdmin && !!inviteAttention.length && <section className="rounded-card border border-border bg-surface p-5 space-y-3"><h2 className="h-section">Invitations needing attention</h2>
       {inviteAttention.map(i => i.customerId && <div key={i.id}><p>{i.email} · {i.portalInviteStatus}</p><PortalInviteRetry customerId={i.customerId} userId={i.id}/></div>)}</section>}
     {isAdmin && <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Add or enable a client</h2><CreateManagedClient existing={customers.filter(c => !c.managedOperations).map(c => ({ ...c, stateCode: c.gstin?.slice(0, 2) ?? Object.entries(GST_STATES).find(([, name]) => name === c.billingState)?.[0] ?? "" }))}/></section>}
-    <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section">Select managed client</h2><form action="/client-operations" className="mt-3 flex flex-wrap gap-2"><select name="customer" aria-label="Managed client" defaultValue={customer?.id ?? ""} className="min-w-60 flex-1 rounded-control border border-border bg-surface px-3 py-2 text-sm"><option value="">Select client</option>{customers.filter(c => c.managedOperations).map(c => <option key={c.id} value={c.id}>{c.name} · {c.logisticsId}</option>)}</select><button className="rounded-control border border-border px-4 py-2 text-sm text-accent">Open client</button></form></section>
+    <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section">Select managed client</h2><form action="/client-operations" className="mt-3 flex flex-wrap gap-2">{clientQ && <input type="hidden" name="clientQ" value={clientQ}/>}<select name="customer" aria-label="Managed client" defaultValue={customer?.id ?? ""} className="min-w-60 flex-1 rounded-control border border-border bg-surface px-3 py-2 text-sm"><option value="">Select client</option>{managedOptions.map(c => <option key={c.id} value={c.id}>{c.name} · {c.logisticsId}</option>)}</select><button className="rounded-control border border-border px-4 py-2 text-sm text-accent">Open client</button></form>{customerMatchTotal > CUSTOMER_PREVIEW_SIZE && <p className="mt-2 text-xs text-ink-2">Refine the client search to find accounts beyond the first {CUSTOMER_PREVIEW_SIZE} matches.</p>}</section>
     {customer && <>
       <nav aria-label="Client sections" className="flex flex-wrap gap-3 text-sm text-accent"><a href="#requests">Requests</a><a href="#import-dtdc">DTDC import</a><a href="#shipments">Shipments</a>{isAdmin && <><a href="#invoices">Invoices</a><a href="#notifications">Notifications</a></>}</nav>
       <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">{customer.name} · Locations and access</h2>
