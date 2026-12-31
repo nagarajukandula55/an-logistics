@@ -7,14 +7,19 @@ import { SellRateCardsPanel } from "./SellRateCardsPanel";
 import { RateScheduleViewer } from "./RateScheduleViewer";
 import { RoutePricingCalculator } from "./RoutePricingCalculator";
 import { requireTenantSession } from "@/lib/tenant";
+import { Pagination, parsePage } from "@/components/ui/Pagination";
+
+const PAGE_SIZE = 10;
 
 // What we charge (SellRateCard), as distinct from /couriers' RateCard (what
 // a courier charges us). One default price list applies to ordinary/
 // normal-user bookings (the public marketplace flow); each commercial
 // CLIENT tenant can optionally have its own negotiated one, which takes
 // priority for that tenant's orders (see src/lib/sell-pricing.ts).
-export default async function PricingPage() {
+export default async function PricingPage({ searchParams }: { searchParams: Promise<{ q?: string; courierPage?: string; clientPage?: string }> }) {
   const { session } = await requireTenantSession();
+  const params = await searchParams;
+  const q = params.q?.trim().slice(0, 100);
   const canViewPricing = session.user.role === "ADMIN" || session.user.role === "STAFF" || session.user.role === "COLLABORATOR";
   if (!canViewPricing) return <p className="text-sm text-ink-2">Pricing is available to administrators, staff, and collaborators.</p>;
   const assignedCourierIds = session.user.role === "STAFF" || session.user.role === "COLLABORATOR"
@@ -23,6 +28,11 @@ export default async function PricingPage() {
   const visibleSellAudiences: SellRateCardAudience[] = session.user.role === "ADMIN"
     ? [SellRateCardAudience.DEFAULT, SellRateCardAudience.STAFF, SellRateCardAudience.COLLABORATOR]
     : [session.user.role as SellRateCardAudience];
+  const courierWhere = { ...(session.user.role === "ADMIN" ? {} : { id: { in: assignedCourierIds } }), ...(q ? { name: { contains: q, mode: "insensitive" as const } } : {}) };
+  const clientWhere = { type: TenantType.CLIENT, ...(q ? { name: { contains: q, mode: "insensitive" as const } } : {}) };
+  const [courierTotal, clientTotal] = await Promise.all([prisma.courierPartner.count({ where: courierWhere }), session.user.role === "ADMIN" ? prisma.tenant.count({ where: clientWhere }) : 0]);
+  const courierPage = Math.min(parsePage(params.courierPage), Math.max(1, Math.ceil(courierTotal / PAGE_SIZE)));
+  const clientPage = Math.min(parsePage(params.clientPage), Math.max(1, Math.ceil(clientTotal / PAGE_SIZE)));
   const [defaultCards, staffCards, collaboratorCards, clientTenants, couriers] = await Promise.all([
     prisma.sellRateCard.findMany({
       where: { audience: "DEFAULT", tenantId: null, customerId: null, courierPartnerId: null },
@@ -32,12 +42,14 @@ export default async function PricingPage() {
     prisma.sellRateCard.findMany({ where: { audience: "STAFF", tenantId: null, customerId: null, courierPartnerId: null }, include: { slabs: true }, orderBy: { effectiveFrom: "desc" } }),
     prisma.sellRateCard.findMany({ where: { audience: "COLLABORATOR", tenantId: null, customerId: null, courierPartnerId: null }, include: { slabs: true }, orderBy: { effectiveFrom: "desc" } }),
     prisma.tenant.findMany({
-      where: { type: TenantType.CLIENT },
+      where: clientWhere,
       include: { sellRateCards: { where: { audience: "CLIENT", customerId: null }, include: { slabs: true }, orderBy: { effectiveFrom: "desc" } }, customers: { include: { sellRateCards: { where: { audience: "CLIENT" }, include: { slabs: true }, orderBy: { effectiveFrom: "desc" } } }, orderBy: { name: "asc" } } },
       orderBy: { name: "asc" },
+      skip: (clientPage - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
     }),
     prisma.courierPartner.findMany({
-      where: session.user.role === "ADMIN" ? {} : { id: { in: assignedCourierIds } },
+      where: courierWhere,
       include: {
         sellRateCards: {
           where: { tenantId: null, customerId: null, audience: { in: visibleSellAudiences } },
@@ -49,6 +61,8 @@ export default async function PricingPage() {
           : { where: { id: "__none__" }, include: { rows: true } },
       },
       orderBy: { name: "asc" },
+      skip: (courierPage - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
     }),
   ]);
 
@@ -60,6 +74,7 @@ export default async function PricingPage() {
         description="Quote an individual walk-in by route and parcel weight, then manage the sell rate cards used for bookings and agreements."
         actions={<div className="flex flex-wrap gap-2"><Link href="/pricing/strategy" className="rounded-control border border-border bg-surface px-3.5 py-2 text-sm font-medium text-ink hover:bg-surface-2">Rate strategy</Link><Link href="/couriers" className="rounded-control border border-border bg-surface px-3.5 py-2 text-sm font-medium text-ink hover:bg-surface-2">Courier cost cards</Link><Link href="/onboarding" className="rounded-control bg-accent px-3.5 py-2 text-sm font-medium text-white hover:bg-accent-hover">Customer onboarding</Link></div>}
       />
+      <form action="/pricing" className="flex flex-wrap gap-2"><input name="q" aria-label="Search pricing lists" defaultValue={q} placeholder="Courier or client tenant" className="rounded-control border border-border px-3 py-2 text-sm"/><button className="rounded-control border border-border px-3 py-2 text-sm text-accent">Search</button></form>
 
       <nav aria-label="Pricing sections" className="flex flex-wrap gap-2 text-sm"><a href="#route-pricing" className="rounded-control border border-border bg-surface px-3 py-2 text-accent">Walk-in quote</a><a href="#courier-sell-rates" className="rounded-control border border-border bg-surface px-3 py-2 text-accent">Courier sell rates</a>{session.user.role === "ADMIN" && <a href="#customer-rates" className="rounded-control border border-border bg-surface px-3 py-2 text-accent">Customer agreements</a>}</nav>
 
@@ -101,6 +116,7 @@ export default async function PricingPage() {
           )}
         </CardBody>
       </Card>
+      <Pagination basePath="/pricing" page={courierPage} total={courierTotal} pageSize={PAGE_SIZE} pageParam="courierPage" params={{ q, clientPage: String(clientPage) }}/>
 
       {session.user.role === "ADMIN" && <details className="rounded-card border border-border bg-surface"><summary className="cursor-pointer px-5 py-4 font-semibold text-ink">Advanced: staff and collaborator price lists</summary><div className="grid gap-6 p-4 lg:grid-cols-2">
         <Card><CardHeader><h2 className="h-section">Staff price list</h2><p className="text-xs text-ink-3">Applied when a staff login books without a client-specific rate.</p></CardHeader><CardBody><SellRateCardsPanel audience="STAFF" cards={staffCards} canEdit /></CardBody></Card>
@@ -118,6 +134,7 @@ export default async function PricingPage() {
           </CardBody>
         </details>
       ))}
+      {session.user.role === "ADMIN" && <Pagination basePath="/pricing" page={clientPage} total={clientTotal} pageSize={PAGE_SIZE} pageParam="clientPage" params={{ q, courierPage: String(courierPage) }}/>}
 
       {clientTenants.length === 0 && (
         <p className="text-sm text-ink-3">
