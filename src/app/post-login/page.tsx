@@ -7,6 +7,7 @@ import { auth } from "@/auth";
 // here instead of being hardcoded into loginAction.
 export default async function PostLoginPage() {
   const session = await auth();
+  if (session?.user?.mustChangePassword) redirect("/change-password");
   if (session?.user?.role === "CUSTOMER") {
     redirect("/portal");
   }
