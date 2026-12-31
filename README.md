@@ -2,6 +2,9 @@
 
 ## Current status
 
+See [the current end-to-end release status](docs/END-TO-END-STATUS.md) for the
+latest customer and employee workflow assessment and release gates.
+
 See [the project status report](docs/PROJECT-STATUS.md), reviewed on 5 November
 2026, for the current feature inventory, verification results and release gaps.
 The scope notes below are historical and do not describe all implemented features.
