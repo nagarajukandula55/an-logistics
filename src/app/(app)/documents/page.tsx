@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { requireOnboardingAdmin } from "@/lib/onboarding";
+import { requireOnboardingAdminPage } from "@/lib/onboarding";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card, CardBody } from "@/components/ui/Card";
 import { DocumentTemplatesPanel } from "./DocumentTemplatesPanel";
@@ -8,7 +8,7 @@ import { Pagination, parsePage } from "@/components/ui/Pagination";
 
 const PAGE_SIZE = 20;
 export default async function DocumentsPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string; kind?: string; state?: string }> }) {
-  await requireOnboardingAdmin();
+  await requireOnboardingAdminPage();
   const params = await searchParams;
   const q = params.q?.trim().slice(0, 100);
   const kind = Object.values(DocumentTemplateKind).includes(params.kind as DocumentTemplateKind) ? params.kind as DocumentTemplateKind : undefined;

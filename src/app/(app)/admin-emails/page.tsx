@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { requireOnboardingAdmin } from "@/lib/onboarding";
+import { requireOnboardingAdminPage } from "@/lib/onboarding";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { AdminEmailComposer } from "./AdminEmailComposer";
@@ -7,7 +7,7 @@ import { Pagination, parsePage } from "@/components/ui/Pagination";
 
 const PAGE_SIZE = 25;
 export default async function AdminEmailsPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string; status?: string }> }) {
-  await requireOnboardingAdmin();
+  await requireOnboardingAdminPage();
   const params = await searchParams;
   const q = params.q?.trim().slice(0, 100);
   const status = ["PENDING", "SENT", "FAILED", "UNCERTAIN"].includes(params.status ?? "") ? params.status : undefined;

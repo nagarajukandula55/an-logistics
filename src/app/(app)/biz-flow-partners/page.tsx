@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireOnboardingAdmin } from "@/lib/onboarding";
+import { requireOnboardingAdminPage } from "@/lib/onboarding";
 import { prisma } from "@/lib/prisma";
 import { BizFlowAdminForm } from "@/components/BizFlowAdminForm";
 import { activationSchema } from "@/lib/biz-flow-integration";
@@ -13,7 +13,7 @@ import type { Prisma } from "@prisma/client";
 
 const PAGE_SIZE = 10;
 export default async function BizFlowPartners({ searchParams }: { searchParams: Promise<{ search?: string; cursor?: string; partner?: string; q?: string; status?: string; page?: string }> }) {
-  await requireOnboardingAdmin();
+  await requireOnboardingAdminPage();
   const query = await searchParams;
   const q = query.q?.trim().slice(0, 100);
   const status = ["PENDING", "ACTIVE", "DISABLED"].includes(query.status ?? "") ? query.status : undefined;

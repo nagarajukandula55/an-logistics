@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requireOnboardingAdmin } from "@/lib/onboarding";
+import { requireOnboardingAdminPage } from "@/lib/onboarding";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { QuotationsPanel } from "./QuotationsPanel";
@@ -12,7 +12,7 @@ import { Pagination, parsePage } from "@/components/ui/Pagination";
 
 const PAGE_SIZE = 20;
 export default async function QuotationsPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string; status?: string; workflowQ?: string }> }) {
-  await requireOnboardingAdmin();
+  await requireOnboardingAdminPage();
   const params = await searchParams;
   const q = params.q?.trim().slice(0, 100);
   const workflowQ = params.workflowQ?.trim().slice(0, 100);

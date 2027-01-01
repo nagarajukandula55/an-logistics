@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { requireOnboardingAdmin } from "@/lib/onboarding";
+import { requireOnboardingAdminPage } from "@/lib/onboarding";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { AgreementsPanel } from "./AgreementsPanel";
@@ -15,7 +15,7 @@ import { Pagination, parsePage } from "@/components/ui/Pagination";
 // under going forward.
 const PAGE_SIZE = 25;
 export default async function AgreementsPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string; status?: string }> }) {
-  await requireOnboardingAdmin();
+  await requireOnboardingAdminPage();
   const params = await searchParams;
   const q = params.q?.trim().slice(0, 100);
   const status = Object.values(AgreementStatus).includes(params.status as AgreementStatus) ? params.status as AgreementStatus : undefined;

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requireOnboardingAdmin } from "@/lib/onboarding";
+import { requireOnboardingAdminPage } from "@/lib/onboarding";
 import { ActivateForm, PrepareForm, ReviewForm, TemplateForm } from "./Forms";
 import { Pagination, parsePage } from "@/components/ui/Pagination";
 import type { Prisma } from "@prisma/client";
@@ -10,7 +10,7 @@ const statusLabels: Record<typeof statuses[number], string> = { NEW: "New", CONT
 
 const PAGE_SIZE = 20;
 export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; page?: string }> }) {
-  await requireOnboardingAdmin();
+  await requireOnboardingAdminPage();
   const params = await searchParams;
   const selectedStatus = statuses.includes((params.status ?? "") as typeof statuses[number]) ? (params.status as typeof statuses[number]) : undefined;
   const q = params.q?.trim().slice(0, 100);

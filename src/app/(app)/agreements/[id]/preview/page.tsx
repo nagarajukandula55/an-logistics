@@ -1,12 +1,12 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
-import { requireOnboardingAdmin } from "@/lib/onboarding";
+import { requireOnboardingAdminPage } from "@/lib/onboarding";
 import { renderAgreementTemplateHtml } from "@/lib/quotation-html";
 import { renderRateMatrixHtml } from "@/lib/rate-matrix-html";
 
 export default async function Preview({ params }: { params: Promise<{ id: string }> }) {
-  await requireOnboardingAdmin();
+  await requireOnboardingAdminPage();
   const { id } = await params;
   const a = await prisma.agreement.findUnique({ where: { id }, include: { customer: true, documentTemplate: true, sellRateCard: { include: { slabs: true, courierPartner: true } } } });
   if (!a) notFound();
