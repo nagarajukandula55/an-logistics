@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- This build helper runs as CommonJS. */
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 
