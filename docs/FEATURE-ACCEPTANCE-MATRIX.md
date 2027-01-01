@@ -1,6 +1,6 @@
 # Feature acceptance matrix
 
-Reviewed 31 December 2026 on the Vercel Preview for `codex/ui-flow-audit`. This tracks observed behavior, not inferred completeness. A page loading is only a smoke check; the actions in that page need separate results.
+Reviewed 1 January 2027 on the Vercel Preview for `codex/ui-flow-audit`. This tracks observed behavior, not inferred completeness. A page loading is only a smoke check; the actions in that page need separate results.
 
 | Area | Admin UI load | Action test | Remaining acceptance work |
 | --- | --- | --- | --- |
@@ -9,7 +9,7 @@ Reviewed 31 December 2026 on the Vercel Preview for `codex/ui-flow-audit`. This 
 | Public tracking | Passed | Created event and test route visible; DTDC update isolation and stale-event guards added in source | Live courier push/poll, returns, proof of delivery |
 | Dispatch and self fleet | Passed | Search/filter empty result verified | No drivers or vehicles exist; assignment and state transitions untested |
 | Courier partners and coverage | Passed | Courier list opened | No connected courier services test pincode; quote, booking, label and webhook untested |
-| Rates, pricing and TAT | Passed | Walk-in quote calculated for a 1 kg document, invalid pincode blocked by the form, TAT lookup returned a clear unavailable result; tenant customer-rate lists moved to searchable server-paginated pages on branch | Retest new pricing detail page; compare quote to agreement and actual charge; no full route TAT schedule is active, so import and promised TAT are unverified |
+| Rates, pricing and TAT | Passed | Walk-in quote calculated for a 1 kg document, invalid pincode blocked by the form, TAT lookup returned a clear unavailable result; tenant customer-rate detail loaded and its search returned a correct empty state on the latest Preview | Verify multi-page pricing with more data; compare quote to agreement and actual charge; no full route TAT schedule is active, so import and promised TAT are unverified |
 | Booking requests and managed clients | Passed | Screens opened | Request, approval, spreadsheet import, location, documents and notifications |
 | Partner application, quotation, agreement | Passed | Registers and review controls opened | Submit application, send proposal, sign, activate, renewal/rejection |
 | Documents and customer emails | Passed | Screens opened | Template preview, upload/download access, send and delivery result |
@@ -19,7 +19,7 @@ Reviewed 31 December 2026 on the Vercel Preview for `codex/ui-flow-audit`. This 
 | Settings and integrations | Passed | Settings overview and payment form opened | Preview provider variables mostly absent; save, connection tests, webhooks and scheduler |
 | My Biz Flow partners | Passed | Directory opened | Partner auth, import, rates, booking, billing and disablement |
 | Customer portal | Passed for audit CUSTOMER | Signed in; Orders, Booking, Wallet and Invoices loaded; shipment search and wallet/invoice filters showed correct empty states; staff routes redirected; another marketplace customer's audit order detail and restricted managed portal returned 404; rate check showed route not serviceable; desktop sidebar and mobile dropdown navigated successfully on branch Preview | Successful booking and own order detail, wallet ledger, invoice/document access, managed account |
-| Employee access | Passed for audit STAFF | Signed in on a newer Preview; TAT lookup loaded without upload control; core operations and New order loaded; Team, tenants, billing and Settings redirected. Five admin-only commercial pages showed server errors, so page guards and the dashboard onboarding link were corrected and deployed | Retest corrected admin-only routes on latest Preview after STAFF signs in; staff actions, filters, tenant isolation and mobile layout |
+| Employee access | Passed for audit STAFF | Signed in on updated Preview; TAT lookup loaded without upload control; core operations and New order loaded; nine admin-only routes redirected to Orders without a server error; dashboard showed operations links; shipment search showed the correct empty state; mobile dropdown opened Dispatch | Staff mutation actions, tenant isolation, dispatch state transitions and other mobile forms |
 
 ## Test environment limits
 
