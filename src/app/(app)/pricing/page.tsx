@@ -43,7 +43,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
     prisma.sellRateCard.findMany({ where: { audience: "COLLABORATOR", tenantId: null, customerId: null, courierPartnerId: null }, include: { slabs: true }, orderBy: { effectiveFrom: "desc" } }),
     prisma.tenant.findMany({
       where: clientWhere,
-      include: { sellRateCards: { where: { audience: "CLIENT", customerId: null }, include: { slabs: true }, orderBy: { effectiveFrom: "desc" } }, customers: { include: { sellRateCards: { where: { audience: "CLIENT" }, include: { slabs: true }, orderBy: { effectiveFrom: "desc" } } }, orderBy: { name: "asc" } } },
+      select: { id: true, name: true, _count: { select: { customers: true } } },
       orderBy: { name: "asc" },
       skip: (clientPage - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
@@ -125,14 +125,10 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
 
       {session.user.role === "ADMIN" && <h2 id="customer-rates" className="h-section">3. Customer and tenant agreements</h2>}
       {session.user.role === "ADMIN" && clientTenants.map((tenant) => (
-        <details key={tenant.id} className="rounded-card border border-border bg-surface shadow-card">
-          <summary className="cursor-pointer px-6 py-5 font-semibold text-ink">{tenant.name} <span className="ml-2 text-xs font-normal text-ink-3">· {tenant.customers.length} customers</span></summary>
-          <div className="border-t border-border px-6 pt-4 text-xs text-ink-3">Tenant fallback rate. A signed customer agreement takes priority.</div>
-          <CardBody>
-            <SellRateCardsPanel audience="CLIENT" tenantId={tenant.id} cards={tenant.sellRateCards} couriers={couriers} showCourierSelector canEdit />
-            {tenant.customers.map((customer) => <details key={customer.id} className="mt-5 rounded-control border border-border p-4"><summary className="cursor-pointer text-sm font-medium text-ink">{customer.name} · {customer.sellRateCards.length} rate cards</summary><div className="mt-4"><SellRateCardsPanel audience="CLIENT" tenantId={tenant.id} customerId={customer.id} cards={customer.sellRateCards} couriers={couriers} showCourierSelector canEdit /></div></details>)}
-          </CardBody>
-        </details>
+        <Link key={tenant.id} href={`/pricing/clients/${tenant.id}`} className="rounded-card border border-border bg-surface px-6 py-5 shadow-card hover:border-accent hover:bg-surface-2">
+          <span className="font-semibold text-accent">{tenant.name} →</span>
+          <span className="ml-2 text-sm text-ink-3">{tenant._count.customers} customers · Open tenant and customer rate cards</span>
+        </Link>
       ))}
       {session.user.role === "ADMIN" && <Pagination basePath="/pricing" page={clientPage} total={clientTotal} pageSize={PAGE_SIZE} pageParam="clientPage" params={{ q, courierPage: String(courierPage) }}/>}
 
