@@ -19,7 +19,7 @@ Reviewed 31 December 2026 on the Vercel Preview for `codex/ui-flow-audit`. This 
 | Settings and integrations | Passed | Settings overview and payment form opened | Preview provider variables mostly absent; save, connection tests, webhooks and scheduler |
 | My Biz Flow partners | Passed | Directory opened | Partner auth, import, rates, booking, billing and disablement |
 | Customer portal | Admin redirected to dashboard | Audit CUSTOMER account exists; sign-in still required | Booking, orders, wallet, invoices, managed account, documents |
-| Employee access | Not tested with employee session | Audit STAFF account exists; sign-in still required | Role limits, lists, workflows and mobile layout |
+| Employee access | Passed on earlier Preview | Audit STAFF account signed in, reached Orders and core operations screens; admin-only Team and Settings redirected; TAT menu mismatch fixed on branch | Repeat on latest Preview; staff actions, filters, tenant isolation and mobile layout |
 
 ## Test environment limits
 
