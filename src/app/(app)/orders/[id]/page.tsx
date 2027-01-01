@@ -192,7 +192,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             </CardBody>
           </Card>
 
-          {(order.driver || order.courierPartner) && !showPod && order.status !== OrderStatus.DELIVERED && order.status !== OrderStatus.FAILED && order.status !== OrderStatus.CANCELLED && (
+          {(order.status === OrderStatus.CREATED || order.driver || order.courierPartner) && !showPod && order.status !== OrderStatus.DELIVERED && order.status !== OrderStatus.FAILED && order.status !== OrderStatus.CANCELLED && (
             <Card>
               <CardHeader>
                 <h2 className="h-section">Advance status</h2>
