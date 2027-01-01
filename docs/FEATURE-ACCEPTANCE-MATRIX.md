@@ -18,7 +18,7 @@ Reviewed 31 December 2026 on the Vercel Preview for `codex/ui-flow-audit`. This 
 | Accounting invoice review | Access gate triggered for this admin | Direct visit showed server error; clear access state committed | Test with designated reviewer and invoice in REVIEW |
 | Settings and integrations | Passed | Settings overview and payment form opened | Preview provider variables mostly absent; save, connection tests, webhooks and scheduler |
 | My Biz Flow partners | Passed | Directory opened | Partner auth, import, rates, booking, billing and disablement |
-| Customer portal | Admin redirected to dashboard | Audit CUSTOMER account exists; sign-in still required | Booking, orders, wallet, invoices, managed account, documents |
+| Customer portal | Passed for audit CUSTOMER | Signed in; Orders, Booking, Wallet and Invoices loaded; shipment search and wallet/invoice filters showed correct empty states; staff routes redirected; another marketplace customer's audit order detail returned 404; rate check showed route not serviceable | Successful booking and own order detail, wallet ledger, invoice/document access, managed account, mobile layout |
 | Employee access | Passed on earlier Preview | Audit STAFF account signed in, reached Orders and core operations screens; admin-only Team and Settings redirected; TAT menu mismatch fixed on branch | Repeat on latest Preview; staff actions, filters, tenant isolation and mobile layout |
 
 ## Test environment limits
