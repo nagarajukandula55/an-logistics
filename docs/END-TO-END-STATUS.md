@@ -1,6 +1,6 @@
 # End-to-end release status
 
-Reviewed: 31 December 2026. This covers source, CI, and a read-only walkthrough of the signed-in production admin UI. It is not a production transaction acceptance test.
+Reviewed: 1 January 2027. This covers source, CI, a signed-in production admin walkthrough, and controlled Preview role checks. It is not a production transaction acceptance test.
 
 ## Verdict
 
@@ -19,11 +19,11 @@ Reviewed: 31 December 2026. This covers source, CI, and a read-only walkthrough 
 
 ## Required release gates
 
-1. Finish the PR quality check and production build. Run a migrated test database acceptance pass; mocked unit tests do not prove database or provider behavior.
+1. Keep the PR quality check and production build green. Run a migrated, isolated test database acceptance pass; unit tests do not prove database or provider behavior.
 2. Confirm deployment secrets and connection tests for DTDC, Zoho Sign, Resend, Telegram, Drive, accounting, wallet and scheduled jobs. The Settings overview shows some readiness states. Partner payment instructions can be changed from the admin UI; many provider credentials still require deployment configuration.
-3. Complete a signed-in customer and employee role walkthrough, including error states and mobile layouts. Vercel deployed the PR to a Preview URL and the signed-in admin UI passed read-only smoke checks. The production site still runs the older UI; live `/settings` returned 404, while the preview page loaded.
+3. Complete action checks for customer and employee roles, including the latest STAFF access fix and mobile layouts. Vercel deployed the PR to Preview and the signed-in role smoke checks are recorded below. The production site still runs the older UI; live `/settings` returned 404, while the Preview page loaded.
 4. Test at least one controlled transaction for booking, tracking, cancellation or failure, invoice and payment reconciliation. Use the configured test or sandbox accounts.
-5. Resolve remaining UI access gaps: large creation dropdowns need searchable selectors; pricing rate cards nested under individual tenants and customers can still grow without their own page controls. The main customer and employee registers now have filters and pagination, but a signed-in walkthrough is needed to confirm every role can reach and use them.
+5. Complete UI action coverage. Large order intake selectors are searchable and pricing customers have a paginated detail page. Nested rate cards, action results, and all role-specific permissions still need data-backed acceptance checks.
 
 The previous `PROJECT-STATUS.md` was reviewed in November and includes older scope notes. Use this report for the current release decision.
 
@@ -50,3 +50,7 @@ The previous `PROJECT-STATUS.md` was reviewed in November and includes older sco
 - Do not promote this branch to Production yet. Preview uses the production database but lacks most provider configuration; courier booking, notifications, signing, Drive, wallet, accounting, scheduler, and payment settlement cannot be declared ready from the current evidence.
 - A STAFF first login hit an error on the `/post-login` landing page. The required `/change-password` form loaded directly and the staff account then signed in successfully. The login action now routes directly by role and password-change state; the branch build passed CI and deployed. On the older Preview, staff Orders, dashboard, dispatch, couriers, pricing, booking requests, Telegram inbox, and managed clients loaded, while Team and Settings correctly redirected. Staff TAT was linked in navigation but redirected; the branch now permits lookup for staff while reserving schedule uploads for admin. That commit passed CI and deployed, but needs a fresh signed-in browser check on the latest Preview.
 - The audit CUSTOMER signed in on a Preview. Orders, Booking, Wallet, and Invoices loaded; direct staff routes returned to the portal. A separate marketplace customer's audit order detail returned 404 through the customer-scoped route. A 500001→500002, 1 kg rate check returned “Not serviceable,” so the customer could not continue to a booking. This proves the unavailable-route state, not a successful courier transaction.
+- The customer portal now uses a desktop sidebar and a mobile dropdown. Both were checked in the signed-in customer Preview; the mobile dropdown opened Wallet.
+- A signed-in STAFF check found five admin-only commercial pages producing a generic server error. Their page guards now redirect STAFF to Orders, and the staff dashboard no longer advertises admin onboarding. The correction is deployed on the latest Preview but awaits STAFF sign-in on that host for a browser retest.
+- Two Preview builds failed while competing for Prisma's PostgreSQL advisory migration lock. The build now retries only that transient lock timeout. Commit `1c4e433` deployed Ready and its quality workflow passed TypeScript, lint, tests, and the production build.
+- The latest Preview ADMIN and STAFF role tabs still require the owner to sign in because deployment hosts have separate login cookies. Older role sessions cannot verify the newly deployed page guards.
