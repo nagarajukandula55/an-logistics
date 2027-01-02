@@ -107,3 +107,18 @@ export async function syncAnyPay(invoiceId: string) {
     if (changed.count) await queueManagedEvent(tx, invoice.customerId, `payment:${invoice.id}`, "PAYMENT");
   });
 }
+
+// A delayed retry must only recover an existing invoice. It must never create
+// a newly backdated Accounting invoice after the prepared date has passed.
+export async function recoverPendingAccountingLink(invoice: ManagedInvoice) {
+  const { businessId } = config();
+  const business = identity.parse(await call("/api/external/business"));
+  if (business.id !== businessId || !business.gstin || business.gstin.toUpperCase() !== String(fields(invoice.seller).gstin ?? "").toUpperCase())
+    throw new Error("Accounting seller mismatch.");
+  const existing = status.parse(await call(`/api/external/sales/status?externalOrderId=${encodeURIComponent(`an-logistics:${invoice.number}`)}`));
+  if (existing.invoiceNumber !== invoice.number || paise(existing.grandTotal) !== invoice.totalPaisa || !["SENT", "OVERDUE", "PAID"].includes(existing.status))
+    throw new Error("The existing Accounting invoice needs reconciliation.");
+  const linked = await prisma.managedInvoice.updateMany({ where: { id: invoice.id, status: "REVIEW", accountingSyncStarted: true,
+    OR: [{ accountingInvoiceId: null }, { accountingInvoiceId: existing.invoiceId }] }, data: { accountingInvoiceId: existing.invoiceId } });
+  if (!linked.count) throw new Error("Invoice changed during reconciliation.");
+}

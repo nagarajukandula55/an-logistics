@@ -9,7 +9,7 @@ import { COMPANY_PROFILE } from "@/lib/company-profile";
 import { billingPeriod, priceManagedShipment, validateManagedPeriod } from "@/lib/managed-pricing";
 import { dispatchManagedNotifications, queueManagedEvent } from "@/lib/managed-notifications";
 import { boxWeights, storedBoxes } from "@/lib/shipment-boxes";
-import { getAccountingInvoiceBusiness, reserveAccountingInvoiceNumber, publishAnyPay, syncAnyPay } from "@/lib/any-pay-accounting";
+import { getAccountingInvoiceBusiness, reserveAccountingInvoiceNumber, publishAnyPay, recoverPendingAccountingLink, syncAnyPay } from "@/lib/any-pay-accounting";
 import { invoiceReviewSchema, sellerInvoiceDetails } from "@/lib/invoice-particulars";
 import { GST_STATES, invoiceFinancialYear, invoiceLocalDate, validGstState } from "@/lib/gst-state-codes";
 import { validGstin } from "@/lib/invoice-particulars";
@@ -311,7 +311,9 @@ async function issueManagedInvoice(invoiceId: string, form: FormData, signedQrDr
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   try {
     // Accounting uses the stable invoice number as its idempotency key.
-    await publishAnyPay(candidate, { pendingIssue: true });
+    if (candidate.issuedAt && invoiceLocalDate(candidate.issuedAt) !== invoiceLocalDate(new Date()))
+      await recoverPendingAccountingLink(candidate);
+    else await publishAnyPay(candidate, { pendingIssue: true });
   } catch {
     throw new Error("Accounting publication was not confirmed. The invoice remains in review. Retry the same invoice after checking Accounting.");
   }
