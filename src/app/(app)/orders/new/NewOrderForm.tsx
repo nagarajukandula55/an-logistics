@@ -233,6 +233,7 @@ export function NewOrderForm({
       <Card>
         <CardBody className="flex flex-col gap-4">
           <h2 className="h-section">Package</h2>
+          <Field label="Shipment type" htmlFor="shipmentType" required><Select id="shipmentType" name="shipmentType" defaultValue="NON_DOC" required><option value="NON_DOC">Parcel / material</option><option value="DOC">Document</option></Select></Field>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Weight (kg)" htmlFor="weightKg" error={errors.weightKg?.[0]}>
               <Input id="weightKg" name="weightKg" type="number" step="0.1" min="0" />

@@ -20,6 +20,7 @@ import { ORDER_NEXT_STATUS } from "@/lib/order-status-transitions";
 const createOrderSchema = z.object({
   tenantId: z.string().optional(),
   customerId: z.string().min(1, "Select or create a customer"),
+  shipmentType: z.enum(["DOC", "NON_DOC"]),
   pickupAddress: z.string().min(1, "Pickup address is required"),
   pickupContactName: z.string().min(1, "Pickup contact name is required"),
   pickupContactPhone: z.string().min(1, "Pickup contact phone is required"),
@@ -53,7 +54,7 @@ export async function createOrderAction(_prev: CreateOrderState, formData: FormD
   }
 
   const data = parsed.data;
-  const weight = data.weightKg ? calculateVolumetricWeight({ actualWeightKg: data.weightKg, lengthCm: data.lengthCm, widthCm: data.widthCm, heightCm: data.heightCm }) : null;
+  const weight = data.weightKg ? calculateVolumetricWeight({ actualWeightKg: data.weightKg, lengthCm: data.shipmentType === "NON_DOC" ? data.lengthCm : undefined, widthCm: data.shipmentType === "NON_DOC" ? data.widthCm : undefined, heightCm: data.shipmentType === "NON_DOC" ? data.heightCm : undefined }) : null;
   // Staff (INTERNAL-tenant) users pick which tenant a new order belongs to;
   // a CLIENT-tenant user's orders always go under their own tenant.
   const effectiveTenantId = isStaff && data.tenantId ? data.tenantId : tenantId;
@@ -101,7 +102,7 @@ export async function createOrderAction(_prev: CreateOrderState, formData: FormD
       deliveryContactPhone: data.deliveryContactPhone,
       deliveryPincode: data.deliveryPincode || null,
       weightKg: data.weightKg ?? null,
-      shipmentDetails: weight ? { actualWeightKg: data.weightKg, volumetricWeightKg: weight.volumetricWeightKg, chargeableWeightKg: weight.chargeableWeightKg, volumetricDivisor: weight.divisor, ...(data.lengthCm != null ? { lengthCm: data.lengthCm } : {}), ...(data.widthCm != null ? { widthCm: data.widthCm } : {}), ...(data.heightCm != null ? { heightCm: data.heightCm } : {}) } : undefined,
+      shipmentDetails: weight ? { shipmentType: data.shipmentType, actualWeightKg: data.weightKg, volumetricWeightKg: weight.volumetricWeightKg, chargeableWeightKg: weight.chargeableWeightKg, volumetricDivisor: weight.divisor, ...(data.lengthCm != null ? { lengthCm: data.lengthCm } : {}), ...(data.widthCm != null ? { widthCm: data.widthCm } : {}), ...(data.heightCm != null ? { heightCm: data.heightCm } : {}) } : { shipmentType: data.shipmentType },
       packageDescription: data.packageDescription || null,
       chargedAmount,
       codAmount: data.codAmount ?? null,

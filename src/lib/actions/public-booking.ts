@@ -29,6 +29,7 @@ const serviceabilitySchema = z.object({
   pickupPincode: pincodeSchema,
   deliveryPincode: pincodeSchema,
   weightKg: z.coerce.number().positive(),
+  shipmentType: z.enum(["DOC", "NON_DOC"]).default("NON_DOC"),
   lengthCm: z.coerce.number().positive().max(500).optional().or(z.literal("").transform(() => undefined)),
   widthCm: z.coerce.number().positive().max(500).optional().or(z.literal("").transform(() => undefined)),
   heightCm: z.coerce.number().positive().max(500).optional().or(z.literal("").transform(() => undefined)),
@@ -45,7 +46,7 @@ export async function checkPublicServiceabilityAction(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   }
   const { pickupPincode, deliveryPincode } = parsed.data;
-  const weight = calculateVolumetricWeight({ actualWeightKg: parsed.data.weightKg, lengthCm: parsed.data.lengthCm, widthCm: parsed.data.widthCm, heightCm: parsed.data.heightCm });
+  const weight = calculateVolumetricWeight({ actualWeightKg: parsed.data.weightKg, lengthCm: parsed.data.shipmentType === "NON_DOC" ? parsed.data.lengthCm : undefined, widthCm: parsed.data.shipmentType === "NON_DOC" ? parsed.data.widthCm : undefined, heightCm: parsed.data.shipmentType === "NON_DOC" ? parsed.data.heightCm : undefined });
 
   const branches = await findServiceableBranches(deliveryPincode);
   if (branches.length === 0) {

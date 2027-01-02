@@ -43,6 +43,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
     <div>
       <PageHeader eyebrow="Billing" title="Invoices" description="AN Logistics B2B customer invoices and platform billing records." />
       <Tabs active="invoices" />
+      <Link href="/billing/courier-bills" className="mt-3 inline-block text-sm text-accent underline">Analyze courier bill and approve customer amounts</Link>
       <form action="/billing/invoices" className="mt-4 flex flex-wrap items-center gap-2 text-sm"><input name="q" aria-label="Search invoices" defaultValue={q} placeholder="Invoice or account" className="rounded-control border border-border px-3 py-2"/><select name="status" aria-label="Invoice status" defaultValue={status ?? ""} className="rounded-control border border-border bg-surface px-3 py-2"><option value="">All statuses</option>{Object.values(InvoiceStatus).map(item => <option key={item} value={item}>{item}</option>)}</select><button className="rounded-control border border-border px-3 py-2 text-accent">Apply filters</button></form>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">

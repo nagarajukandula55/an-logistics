@@ -12,7 +12,8 @@ export async function checkCustomerServiceabilityAction(prev: CheckServiceabilit
         return result;
     const customer = await prisma.customer.findUnique({ where: { id: customerId }, include: { allowedCouriers: true, onboardingApplication: true } });
     const directProposal = await prisma.quotation.findFirst({ where: { customerId, applicationId: null, status: "ACCEPTED" }, select: { id: true } });
-    const weight = calculateVolumetricWeight({ actualWeightKg: Number(fd.get("weightKg")), lengthCm: Number(fd.get("lengthCm")) || undefined, widthCm: Number(fd.get("widthCm")) || undefined, heightCm: Number(fd.get("heightCm")) || undefined });
+    const material = fd.get("shipmentType") === "NON_DOC";
+    const weight = calculateVolumetricWeight({ actualWeightKg: Number(fd.get("weightKg")), lengthCm: material ? Number(fd.get("lengthCm")) || undefined : undefined, widthCm: material ? Number(fd.get("widthCm")) || undefined : undefined, heightCm: material ? Number(fd.get("heightCm")) || undefined : undefined });
     const zone = determineZone(String(fd.get("pickupPincode")), String(fd.get("deliveryPincode")));
     const signed = await getSignedCustomerSellPrice(customerId, zone, weight.chargeableWeightKg);
     const quotes = await Promise.all((result.quotes ?? [])

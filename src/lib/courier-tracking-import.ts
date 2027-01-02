@@ -21,7 +21,7 @@ export function readCourierTrackingRows(name: string, bytes: Buffer): TrackingRo
     if (!/^AN-[A-Z0-9]{6,40}$/.test(trackingCode)) throw new Error(`Row ${line}: enter a valid AN Logistics tracking_code.`);
     const raw = (row.status ?? "").trim().toUpperCase().replace(/[\s-]+/g, "_");
     const status = aliases[raw] ?? (Object.values(OrderStatus).includes(raw as OrderStatus) ? raw as OrderStatus : null);
-    if (!status || ![OrderStatus.PICKED_UP, OrderStatus.IN_TRANSIT, OrderStatus.OUT_FOR_DELIVERY, OrderStatus.DELIVERED, OrderStatus.FAILED].includes(status)) {
+    if (!status || !new Set<OrderStatus>([OrderStatus.PICKED_UP, OrderStatus.IN_TRANSIT, OrderStatus.OUT_FOR_DELIVERY, OrderStatus.DELIVERED, OrderStatus.FAILED]).has(status)) {
       throw new Error(`Row ${line}: status must be PICKED_UP, IN_TRANSIT, OUT_FOR_DELIVERY, DELIVERED, or FAILED. Cancellation and returns need operations review.`);
     }
     const eventAt = importDate(row.event_at ?? "");
