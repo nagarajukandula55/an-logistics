@@ -217,11 +217,18 @@ export async function advanceOrderStatusAction(formData: FormData) {
     throw new Error(`Cannot move order from ${order.status} to ${status}`);
   }
 
+  if (status === OrderStatus.CANCELLED) {
+    const debit = await prisma.walletTransaction.findFirst({ where: { orderId, type: "DEBIT" }, select: { id: true } });
+    if (order.courierPartnerId || order.providerRef || order.bookingState || (order.walletDebitAmount ?? 0) > 0 || debit) {
+      throw new Error("This shipment has a courier booking or wallet charge. Reconcile the courier cancellation and customer refund before closing it.");
+    }
+  }
+
   const isTerminal = status === OrderStatus.DELIVERED || status === OrderStatus.FAILED || status === OrderStatus.CANCELLED;
 
   const [, event] = await prisma.$transaction(async (tx) => {
     const updated = await tx.order.update({
-      where: { id: orderId },
+      where: { id: orderId, status: order.status, courierPartnerId: order.courierPartnerId, bookingState: order.bookingState },
       data: {
         status,
         statusEvents: { create: { status, note: note || null } },

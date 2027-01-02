@@ -34,6 +34,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
 
   if (!order) notFound();
 
+  const walletDebit = await prisma.walletTransaction.findFirst({ where: { orderId: order.id, type: "DEBIT" }, select: { id: true } });
+  const cancellationBlocked = Boolean(order.courierPartnerId || order.providerRef || order.bookingState || (order.walletDebitAmount ?? 0) > 0 || walletDebit);
+
   // Fleet offered for dispatch belongs to the order's own tenant, not
   // necessarily the acting staff user's tenant.
   const orderTenantId = order.tenantId;
@@ -198,7 +201,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                 <h2 className="h-section">Advance status</h2>
               </CardHeader>
               <CardBody>
-                <StatusControls orderId={order.id} currentStatus={order.status} />
+                <StatusControls orderId={order.id} currentStatus={order.status} cancellationBlocked={cancellationBlocked} />
               </CardBody>
             </Card>
           )}

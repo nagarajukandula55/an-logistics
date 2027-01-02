@@ -7,13 +7,13 @@ import { ORDER_NEXT_STATUS } from "@/lib/order-status-transitions";
 import { Button } from "@/components/ui/Button";
 import { orderStatusLabel } from "@/components/ui/Badge";
 
-export function StatusControls({ orderId, currentStatus }: { orderId: string; currentStatus: OrderStatus }) {
+export function StatusControls({ orderId, currentStatus, cancellationBlocked = false }: { orderId: string; currentStatus: OrderStatus; cancellationBlocked?: boolean }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const next = ORDER_NEXT_STATUS[currentStatus] ?? [];
+  const next = (ORDER_NEXT_STATUS[currentStatus] ?? []).filter(status => status !== OrderStatus.CANCELLED || !cancellationBlocked);
 
   if (next.length === 0) {
-    return <p className="text-sm text-ink-3">No further actions.</p>;
+    return <p className="text-sm text-ink-3">{cancellationBlocked ? "Courier booking or wallet charge exists. Reconcile the provider cancellation and customer refund before closing this shipment." : "No further actions."}</p>;
   }
 
   function handleAdvance(status: OrderStatus) {
@@ -42,6 +42,7 @@ export function StatusControls({ orderId, currentStatus }: { orderId: string; cu
           Mark {orderStatusLabel(status)}
         </Button>
       ))}
+      {cancellationBlocked && <p className="text-xs text-ink-3">Cancellation needs courier and wallet reconciliation before this shipment can be closed.</p>}
       {error && <p className="text-xs text-danger">{error}</p>}
     </div>
   );
