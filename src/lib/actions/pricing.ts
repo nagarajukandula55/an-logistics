@@ -12,6 +12,7 @@ import { requireTenantSession } from "@/lib/tenant";
 
 const sellRateCardSlabSchema = z.object({
   zone: z.string().min(1),
+  shipmentType: z.enum(["DOC", "NON_DOC"]).nullable().optional(),
   minWeightKg: z.coerce.number().nonnegative(),
   maxWeightKg: z.coerce.number().positive(),
   price: z.coerce.number().nonnegative(),
@@ -110,6 +111,7 @@ export async function createSellRateCardAction(formData: FormData) {
         slabs: {
           create: data.slabs.map((s) => ({
             zone: s.zone,
+            shipmentType: s.shipmentType ?? null,
             minWeightKg: s.minWeightKg,
             maxWeightKg: s.maxWeightKg,
             price: s.price,
@@ -166,7 +168,7 @@ export async function updateSellRateCardAction(formData: FormData) {
         minMarginPercent: data.minMarginPercent ?? null,
         slabs: {
           deleteMany: {},
-          create: data.slabs.map((s) => ({ zone: s.zone, minWeightKg: s.minWeightKg, maxWeightKg: s.maxWeightKg, price: s.price })),
+          create: data.slabs.map((s) => ({ zone: s.zone, shipmentType: s.shipmentType ?? null, minWeightKg: s.minWeightKg, maxWeightKg: s.maxWeightKg, price: s.price })),
         },
       },
     });

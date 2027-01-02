@@ -70,7 +70,7 @@ export async function createOrderAction(_prev: CreateOrderState, formData: FormD
   // bookings continue to enforce both in customer-booking.ts.
   if (!isStaff) {
     const signedRate = data.pickupPincode && data.deliveryPincode && weight
-      ? await getSignedCustomerSellPrice(data.customerId, determineZone(data.pickupPincode, data.deliveryPincode), weight.chargeableWeightKg)
+      ? await getSignedCustomerSellPrice(data.customerId, determineZone(data.pickupPincode, data.deliveryPincode), weight.chargeableWeightKg, data.shipmentType)
       : null;
     if (!await hasSignedCustomerRateAgreement(data.customerId) && await prisma.quotation.findFirst({ where: { customerId: data.customerId, applicationId: null, status: "ACCEPTED" }, select: { id: true } })) {
       return { ok: false, message: "A signed, current rate agreement is required before creating a shipment for this customer." };

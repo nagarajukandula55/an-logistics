@@ -15,13 +15,14 @@ export async function checkCustomerServiceabilityAction(prev: CheckServiceabilit
     const material = fd.get("shipmentType") === "NON_DOC";
     const weight = calculateVolumetricWeight({ actualWeightKg: Number(fd.get("weightKg")), lengthCm: material ? Number(fd.get("lengthCm")) || undefined : undefined, widthCm: material ? Number(fd.get("widthCm")) || undefined : undefined, heightCm: material ? Number(fd.get("heightCm")) || undefined : undefined });
     const zone = determineZone(String(fd.get("pickupPincode")), String(fd.get("deliveryPincode")));
-    const signed = await getSignedCustomerSellPrice(customerId, zone, weight.chargeableWeightKg);
+    const shipmentType = material ? "NON_DOC" : "DOC";
+    const signed = await getSignedCustomerSellPrice(customerId, zone, weight.chargeableWeightKg, shipmentType);
     const quotes = await Promise.all((result.quotes ?? [])
         .filter(q => !(customer?.onboardingApplication || directProposal) || customer?.allowedCouriers.some(c => c.courierPartnerId === q.courierPartnerId))
         .map(async (q) => {
             const sell = signed?.hasSignedAgreement
                 ? signed.price > 0 ? signed : null
-                : await getSellPrice(tenantId, zone, weight.chargeableWeightKg, customerId, null, q.courierPartnerId);
+                : await getSellPrice(tenantId, zone, weight.chargeableWeightKg, customerId, null, q.courierPartnerId, shipmentType);
             if (!sell || !customer) return null;
             const marginAmount = customer.accountType === "RESELLER"
                 ? customer.resellerMarginType === "PERCENT"

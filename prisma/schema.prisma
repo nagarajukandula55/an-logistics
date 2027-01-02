@@ -930,6 +930,7 @@ model SellRateCardSlab {
   sellRateCardId String
   sellRateCard   SellRateCard @relation(fields: [sellRateCardId], references: [id], onDelete: Cascade)
   zone           String
+  shipmentType   String?
   minWeightKg    Float
   maxWeightKg    Float
   price          Float

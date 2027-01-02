@@ -103,12 +103,12 @@ export async function createCustomerBookingAction(_prev: CreateCustomerBookingSt
     const partner = branch.courierPartner;
     const commission = await getEffectiveCommission(partner.id, partner);
     const zone = determineZone(data.pickupPincode, data.deliveryPincode);
-    const signedSell = await getSignedCustomerSellPrice(customerId, zone, weight.chargeableWeightKg);
+    const signedSell = await getSignedCustomerSellPrice(customerId, zone, weight.chargeableWeightKg, data.shipmentType);
     if (signedSell?.hasSignedAgreement && signedSell.price <= 0)
         return { ok: false, error: "Your signed rate card has no matching zone and weight slab for this shipment. Please contact your account manager." };
     const sell = signedSell?.hasSignedAgreement
         ? signedSell
-        : await getSellPrice(tenantId, zone, weight.chargeableWeightKg, customerId, null, partner.id);
+        : await getSellPrice(tenantId, zone, weight.chargeableWeightKg, customerId, null, partner.id, data.shipmentType);
     if (!sell)
         return { ok: false, error: "No agreed rate covers this shipment. Please contact your account manager." };
     const agreedPriceAmount = sell.price;

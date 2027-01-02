@@ -393,18 +393,20 @@ export async function assignOrderToCourierAction(formData: FormData) {
   // unassigned and make operations fix the rate card first.
   let chargedAmount = order.chargedAmount;
   const chargeableWeight = (order.shipmentDetails as { chargeableWeightKg?: number } | null)?.chargeableWeightKg ?? order.weightKg;
+  const rawShipmentType = (order.shipmentDetails as { shipmentType?: string } | null)?.shipmentType;
+  const shipmentType = rawShipmentType === "DOC" || rawShipmentType === "NON_DOC" ? rawShipmentType : null;
   const signedAgreement = await hasSignedCustomerRateAgreement(order.customerId);
   if (directProposal && !signedAgreement) throw new Error("A current signed rate agreement is required before dispatching this customer's shipment.");
   if (signedAgreement && (!order.pickupPincode || !order.deliveryPincode || !chargeableWeight)) throw new Error("A signed agreement requires both pincodes and a chargeable weight before dispatch.");
   const signedRate = order.pickupPincode && order.deliveryPincode && chargeableWeight
-    ? await getSignedCustomerSellPrice(order.customerId, determineZone(order.pickupPincode, order.deliveryPincode), chargeableWeight)
+    ? await getSignedCustomerSellPrice(order.customerId, determineZone(order.pickupPincode, order.deliveryPincode), chargeableWeight, shipmentType)
     : null;
   if (signedRate?.hasSignedAgreement) {
     if (signedRate.price <= 0) throw new Error("The signed rate card has no matching zone and weight slab for this shipment");
     chargedAmount = signedRate.price;
   } else if (chargedAmount == null && order.pickupPincode && order.deliveryPincode) {
     const zone = determineZone(order.pickupPincode, order.deliveryPincode);
-    const sell = await getSellPrice(order.tenantId, zone, order.weightKg ?? 0, order.customerId, session.user.role, partner.id);
+    const sell = await getSellPrice(order.tenantId, zone, chargeableWeight ?? 0, order.customerId, session.user.role, partner.id, shipmentType);
     chargedAmount = sell?.price ?? null;
   }
   if (chargedAmount == null || chargedAmount <= 0) {
@@ -518,13 +520,16 @@ export async function getProviderQuotesForOrder(orderId: string): Promise<Provid
   }
   const weightKg = order.weightKg ?? 0;
   const zone = determineZone(order.pickupPincode ?? "", order.deliveryPincode);
+  const rawShipmentType = (order.shipmentDetails as { shipmentType?: string } | null)?.shipmentType;
+  const shipmentType = rawShipmentType === "DOC" || rawShipmentType === "NON_DOC" ? rawShipmentType : null;
   // One sell-price lookup per order (not per provider/option) — what we'd
   // charge doesn't depend on which courier ends up fulfilling it.
   return Promise.all(
     branches.map(async (branch) => {
       const partner = branch.courierPartner;
-      const agreed = await getSignedCustomerSellPrice(order.customerId, zone, (order.shipmentDetails as { chargeableWeightKg?: number } | null)?.chargeableWeightKg ?? weightKg);
-      const sell = agreed?.hasSignedAgreement ? agreed.price > 0 ? agreed : null : await getSellPrice(order.tenantId, zone, weightKg, order.customerId, session.user.role, partner.id);
+      const chargeableWeight = (order.shipmentDetails as { chargeableWeightKg?: number } | null)?.chargeableWeightKg ?? weightKg;
+      const agreed = await getSignedCustomerSellPrice(order.customerId, zone, chargeableWeight, shipmentType);
+      const sell = agreed?.hasSignedAgreement ? agreed.price > 0 ? agreed : null : await getSellPrice(order.tenantId, zone, chargeableWeight, order.customerId, session.user.role, partner.id, shipmentType);
       const provider = await getCourierProvider(partner);
       const commission = await getEffectiveCommission(partner.id, partner);
 
