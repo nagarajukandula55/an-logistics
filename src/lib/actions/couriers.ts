@@ -33,8 +33,15 @@ async function requireSession() {
   return { session, isStaff };
 }
 
+async function requireCourierOperator() {
+  const context = await requireSession();
+  if (!context.isStaff) throw new Error("Internal courier access required.");
+  return context;
+}
+
 async function requireCourierCostManager() {
   const context = await requireSession();
+  if (!context.isStaff) throw new Error("Internal access required.");
   if (context.session.user.role === "ADMIN") return context;
   const user = await prisma.user.findUnique({ where: { id: context.session.user.id }, select: { canManageCourierCosts: true } });
   if (!user?.canManageCourierCosts) throw new Error("You do not have permission to manage courier cost cards");
@@ -56,7 +63,7 @@ const createCourierPartnerSchema = z.object({
 });
 
 export async function createCourierPartnerAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  await requireSession();
+  await requireCourierOperator();
 
   const parsed = createCourierPartnerSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
@@ -88,7 +95,7 @@ const updateStatusSchema = z.object({
 });
 
 export async function updateCourierPartnerStatusAction(formData: FormData) {
-  await requireSession();
+  await requireCourierOperator();
 
   const parsed = updateStatusSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
@@ -116,7 +123,7 @@ const createBranchSchema = z.object({
 });
 
 export async function createCourierBranchAction(formData: FormData) {
-  await requireSession();
+  await requireCourierOperator();
 
   const parsed = createBranchSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
@@ -140,7 +147,7 @@ const branchActiveSchema = z.object({
 });
 
 export async function setCourierBranchActiveAction(formData: FormData) {
-  await requireSession();
+  await requireCourierOperator();
   const parsed = branchActiveSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
     throw new Error(parsed.error.issues[0]?.message ?? "Invalid input");
@@ -161,7 +168,7 @@ const createServiceAreaSchema = z.object({
 });
 
 export async function createServiceAreaAction(formData: FormData) {
-  await requireSession();
+  await requireCourierOperator();
 
   const parsed = createServiceAreaSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
@@ -189,7 +196,7 @@ const agreementSchema = z.object({
 });
 
 export async function createOrUpdateAgreementAction(formData: FormData) {
-  await requireSession();
+  await requireCourierOperator();
 
   const parsed = agreementSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
@@ -257,7 +264,7 @@ const apiConfigSchema = z.object({
 export async function createOrUpdateApiConfigAction(
   formData: FormData
 ): Promise<{ error: string } | { error?: undefined }> {
-  await requireSession();
+  await requireCourierOperator();
 
   const parsed = apiConfigSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
@@ -499,9 +506,9 @@ export type ProviderQuoteGroup = {
  * silently vanishing.
  */
 export async function getProviderQuotesForOrder(orderId: string): Promise<ProviderQuoteGroup[]> {
-  const { session } = await requireSession();
+  const { session, isStaff } = await requireSession();
   const order = await prisma.order.findUnique({ where: { id: orderId } });
-  if (!order) throw new Error("Order not found");
+  if (!order || (!isStaff && order.tenantId !== session.user.tenantId)) throw new Error("Order not found");
   if (!order.deliveryPincode) return [];
 
   let branches = await findServiceableBranches(order.deliveryPincode);

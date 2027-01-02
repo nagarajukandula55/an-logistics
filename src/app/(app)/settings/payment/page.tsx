@@ -1,14 +1,11 @@
-import { redirect } from "next/navigation";
-import { auth } from "@/auth";
+import { requireOnboardingAdminPage } from "@/lib/onboarding";
 import { getPaymentInstructionsConfig } from "@/lib/integration-settings";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card, CardBody } from "@/components/ui/Card";
 import { PaymentInstructionsForm } from "./PaymentInstructionsForm";
 
 export default async function PaymentSettingsPage() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
-  if (session.user.role !== "ADMIN") redirect("/orders");
+  await requireOnboardingAdminPage();
   const config = await getPaymentInstructionsConfig();
   return <div className="space-y-6">
     <PageHeader eyebrow="Settings" title="Partner payment instructions" description="Manage the bank and UPI details shown in the My Biz Flow payment claim process." />

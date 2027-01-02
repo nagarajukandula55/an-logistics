@@ -24,8 +24,8 @@ const schema = z.object({
 });
 
 export async function createRateStrategyAction(formData: FormData) {
-  const { session } = await requireTenantSession();
-  if (session.user.role !== "ADMIN") throw new Error("Only administrators can manage rate strategies");
+  const { session, isStaff } = await requireTenantSession();
+  if (!isStaff || session.user.role !== "ADMIN") throw new Error("Only internal administrators can manage rate strategies");
   const parsed = schema.safeParse({
     courierPartnerId: formData.get("courierPartnerId"),
     audience: formData.get("audience") || "DEFAULT",

@@ -10,8 +10,8 @@ import { TenantStatus, TenantType } from "@prisma/client";
 export type ActionState = { ok: boolean; error?: string };
 
 async function requireAdmin() {
-  const { session } = await requireTenantSession();
-  if (session.user.role !== "ADMIN") {
+  const { session, isStaff } = await requireTenantSession();
+  if (!isStaff || session.user.role !== "ADMIN") {
     throw new Error("Only admins can manage tenants");
   }
   return session;

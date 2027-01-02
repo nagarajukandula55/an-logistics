@@ -15,6 +15,8 @@ The branch passes automated checks at commit `259d189`. Production readiness rem
 | Admin configuration | UI controls for rates, customers, couriers, email, Telegram and payment instructions | Accounting, Drive, Zoho and scheduler credentials still require deployment configuration. Verify each connection and the intended environment |
 | Navigation and volume | Role navigation, searchable registers and paginated lists | Check desktop/mobile forms with representative data and validate new order tenant/customer search |
 
+Global settings and payment instructions now require an internal administrator. The server actions for shared pricing, billing, tenant management and courier cost management also check internal access.
+
 ## Deployment safeguards
 
 - Preview and Production previously shared a database. Verify the current scopes before running writes or migrations. The build script runs Prisma migrations against the configured database.

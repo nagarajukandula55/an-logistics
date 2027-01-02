@@ -60,7 +60,7 @@ export function AppNav({ userName, role, internal, accountingReviewer }: { userN
   const operationsLinks = internal && canManageClientOperations(role) ? [{ href: "/booking-requests", label: "Booking requests", icon: Files }, { href: "/telegram-inbox", label: "Telegram inbox", icon: Send }, { href: "/client-operations", label: "Managed clients", icon: Building2 }] : [];
   const accountingLinks = accountingReviewer ? [{ href: "/accounting-invoice-review", label: "Accounting invoice review", icon: Receipt }] : [];
   const guideLink = [{ href: "/guide", label: "Operations guide", icon: BookOpen }];
-  const allLinks = role === "ADMIN" ? [...LINKS, ...operationsLinks, ...accountingLinks, ...ADMIN_LINKS, ...SETTINGS_LINKS, ...guideLink] : [...LINKS, ...operationsLinks, ...accountingLinks, ...guideLink];
+  const allLinks = role === "ADMIN" ? [...LINKS, ...operationsLinks, ...accountingLinks, ...ADMIN_LINKS, ...(internal ? SETTINGS_LINKS : []), ...guideLink] : [...LINKS, ...operationsLinks, ...accountingLinks, ...guideLink];
   return <>
     <aside className={cn("hidden shrink-0 border-r border-border bg-surface transition-[width] lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-y-auto lg:py-5", collapsed ? "w-20 px-3" : "w-64 px-4")}>
       <div className={cn("mb-8 flex items-center", collapsed ? "justify-center" : "justify-between")}><Link href="/dashboard" aria-label="AN Logistics dashboard" className="inline-flex rounded-xl bg-white px-3 py-1 shadow-sm"><Image src="/an-group-logistics.png" alt="AN Logistics" width={120} height={76} className={cn("h-12 w-auto object-contain", collapsed && "h-10 w-12 object-cover object-left")} /></Link>{!collapsed && <button type="button" onClick={() => setCollapsed(true)} className="rounded-control p-2 text-ink-3 hover:bg-surface-2" title="Collapse navigation"><PanelLeftClose className="size-4" /></button>}</div>
@@ -72,8 +72,8 @@ export function AppNav({ userName, role, internal, accountingReviewer }: { userN
       {role === "ADMIN" && <>
         {!collapsed && <p className="mb-2 mt-6 px-3 text-[10px] font-semibold uppercase tracking-widest text-ink-3">Administration</p>}
         <NavLinks links={ADMIN_LINKS} collapsed={collapsed} />
-        {!collapsed && <p className="mb-2 mt-6 px-3 text-[10px] font-semibold uppercase tracking-widest text-ink-3">Settings</p>}
-        <NavLinks links={SETTINGS_LINKS} collapsed={collapsed} />
+        {internal && <>{!collapsed && <p className="mb-2 mt-6 px-3 text-[10px] font-semibold uppercase tracking-widest text-ink-3">Settings</p>}
+        <NavLinks links={SETTINGS_LINKS} collapsed={collapsed} /></>}
       </>}
       <NavLinks links={guideLink} collapsed={collapsed} />
       <div className="mt-auto border-t border-border pt-4">{!collapsed && <><p className="truncate px-3 text-sm text-ink">{userName}</p><p className="px-3 text-xs text-ink-3">{role}</p></>}<form action={signOutAction} className="mt-3"><button type="submit" className={cn("flex w-full items-center gap-2 rounded-control px-3 py-2 text-sm text-ink-2 hover:bg-surface-2", collapsed && "justify-center")} title="Sign out"><LogOut className="size-4" />{!collapsed && "Sign out"}</button></form></div>

@@ -1,15 +1,12 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { auth } from "@/auth";
+import { requireOnboardingAdminPage } from "@/lib/onboarding";
 import { getIntegrationStatus } from "@/lib/integration-settings";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
 import { IntegrationSettingsPanel } from "./IntegrationSettingsPanel";
 
 export default async function IntegrationsPage() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
-  if (session.user.role !== "ADMIN") redirect("/orders");
+  await requireOnboardingAdminPage();
   const webhookBaseUrl = (process.env.NEXT_PUBLIC_APP_URL || "https://logistics.angroup.in").replace(/\/$/, "");
   const webhookUrl = `${webhookBaseUrl}/api/telegram/webhook`;
   return (

@@ -8,8 +8,8 @@ import { TelegramNotificationEvent } from "@prisma/client";
 import { getTelegramConfig } from "@/lib/integration-settings";
 
 async function requireAdmin() {
-  const { session } = await requireTenantSession();
-  if (session.user.role !== "ADMIN") {
+  const { session, isStaff } = await requireTenantSession();
+  if (!isStaff || session.user.role !== "ADMIN") {
     throw new Error("Only admins can manage Telegram notification settings");
   }
   return session;

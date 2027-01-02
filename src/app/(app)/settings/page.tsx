@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { auth } from "@/auth";
+import { requireOnboardingAdminPage } from "@/lib/onboarding";
 import { getIntegrationStatus, getPaymentInstructionsConfig } from "@/lib/integration-settings";
 import { PageHeader } from "@/components/ui/PageHeader";
 
@@ -21,9 +20,7 @@ const groups = [
 ];
 
 export default async function SettingsPage() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
-  if (session.user.role !== "ADMIN") redirect("/orders");
+  await requireOnboardingAdminPage();
   const [integration, payment] = await Promise.all([getIntegrationStatus(), getPaymentInstructionsConfig()]);
   const checks = [
     { label: "Email", ready: integration.email.configured, href: "/settings/integrations" },

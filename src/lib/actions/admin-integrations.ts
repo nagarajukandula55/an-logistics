@@ -12,8 +12,8 @@ import { downloadFileFromGoogleDrive, isGoogleDriveConfigured, uploadFileToGoogl
 import { Prisma } from "@prisma/client";
 
 async function requireAdmin() {
-  const { session } = await requireTenantSession();
-  if (session.user.role !== "ADMIN") throw new Error("Only administrators can manage integrations");
+  const { session, isStaff } = await requireTenantSession();
+  if (!isStaff || session.user.role !== "ADMIN") throw new Error("Only internal administrators can manage integrations");
   return session;
 }
 
