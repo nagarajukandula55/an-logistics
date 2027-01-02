@@ -290,7 +290,7 @@ export async function completeManualCourierBookingAction(formData: FormData) {
         providerRef,
         providerLabelUrl: labelUrl || null,
         bookingState: "CONFIRMED",
-        statusEvents: { create: { status: OrderStatus.CREATED, note: note || `Manual courier booking confirmed: ${providerRef}` } },
+        statusEvents: { create: { status: order.status, note: note || `Manual courier booking confirmed: ${providerRef}` } },
       },
       include: { statusEvents: { orderBy: { createdAt: "desc" }, take: 1 } },
     });

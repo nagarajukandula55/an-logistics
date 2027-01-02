@@ -407,6 +407,9 @@ export async function assignOrderToCourierAction(formData: FormData) {
     const sell = await getSellPrice(order.tenantId, zone, order.weightKg ?? 0, order.customerId, session.user.role, partner.id);
     chargedAmount = sell?.price ?? null;
   }
+  if (chargedAmount == null || chargedAmount <= 0) {
+    throw new Error("Set an active customer sell rate for this zone and weight before assigning a courier.");
+  }
 
   // Invoice tax must follow the exact price frozen on the dispatched order.
   const customerTax = chargedAmount != null ? await prisma.customer.findUnique({ where: { id: order.customerId }, select: { taxRatePercent: true } }) : null;
