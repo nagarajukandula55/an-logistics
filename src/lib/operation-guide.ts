@@ -148,6 +148,24 @@ export const operationGuide: GuideSection[] = [
     "Enter the approved beneficiary, bank account, IFSC and UPI details for the My Biz Flow payment claim process.",
     "Verify the details with Accounts before saving. Reconcile customer claims against actual bank receipts."
   ] },
+  { id: "strategy", title: "Review rate strategies", group: "Pricing", href: "/pricing/strategy", audience: "ADMIN", steps: [
+    "Open Pricing and select Rate strategy. Filter saved strategies by audience or active state.",
+    "Review the courier cost band, monthly volume, markup and minimum margin before preparing a strategy.",
+    "Check the resulting sell rates and agreed customer terms before using them for quotes."
+  ] },
+  { id: "rate-guide", title: "Check published shipping rates and coverage", group: "Pricing", href: "/rate-card-1", audience: "ALL_STAFF", steps: [
+    "Open the shipping rate guide and select View shipping rates to review service and weight bands.",
+    "Enter a six-digit PIN code under Check a PIN code to review available service coverage.",
+    "Confirm the customer's agreed rate and service before approving a booking."
+  ] },
+  { id: "account-access", title: "Sign in and update your password", group: "Getting started", audience: "ALL_STAFF", steps: [
+    "Sign in using the email and password provided for your workspace.",
+    "If prompted to change a temporary password, enter a new password and confirm it. Contact your administrator if access fails."
+  ] },
+  { id: "customer-access", title: "Apply for or access a customer account", group: "Customer help", audience: "CUSTOMER", steps: [
+    "Sign in with your approved customer account to access your portal.",
+    "For a new business, submit the shipping application and wait for the operations team to agree rates and activate access."
+  ] },
   { id: "biz-flow", title: "Review My Biz Flow partners and prices", group: "Customers", href: "/biz-flow-partners", audience: "ADMIN", steps: [
     "Review the partner request, pickup locations, billing details, payment terms and service coverage.",
     "Check the pickup zone and service rate card. Confirm special zone overrides where required.",
