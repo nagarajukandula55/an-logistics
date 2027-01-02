@@ -9,9 +9,9 @@ import { COMPANY_PROFILE } from "@/lib/company-profile";
 import { billingPeriod, priceManagedShipment, validateManagedPeriod } from "@/lib/managed-pricing";
 import { dispatchManagedNotifications, queueManagedEvent } from "@/lib/managed-notifications";
 import { boxWeights, storedBoxes } from "@/lib/shipment-boxes";
-import { getAccountingInvoiceBusiness, publishAnyPay, syncAnyPay } from "@/lib/any-pay-accounting";
+import { getAccountingInvoiceBusiness, reserveAccountingInvoiceNumber, publishAnyPay, syncAnyPay } from "@/lib/any-pay-accounting";
 import { invoiceReviewSchema, sellerInvoiceDetails } from "@/lib/invoice-particulars";
-import { GST_STATES, invoiceFinancialYear, invoiceLocalDate, managedInvoiceNumber, validGstState } from "@/lib/gst-state-codes";
+import { GST_STATES, invoiceFinancialYear, invoiceLocalDate, validGstState } from "@/lib/gst-state-codes";
 import { validGstin } from "@/lib/invoice-particulars";
 import type { ManagedState } from "@/lib/actions/managed-operations";
 import { storeShipmentDocument } from "@/lib/managed-document-storage";
@@ -307,11 +307,12 @@ export async function changeManagedInvoiceAction(_: ManagedState, form: FormData
           await tx.managedInvoiceLine.update({ where: { id: line.id }, data: { deliveryAddress: address } });
         }
         if (form.get("verified") !== "yes" || form.get("forwardCharge") !== "yes") throw new Error("Confirm invoice particulars and forward-charge treatment.");
-        const preparedAt = new Date();
+        const reservation = await reserveAccountingInvoiceNumber(invoice.id, buyer.gstin ? String(buyer.gstin) : null, seller.gstin);
+        const preparedAt = new Date(reservation.reservedAt);
         const fy = invoiceFinancialYear(preparedAt);
-        const sequence = await tx.managedInvoiceSequence.upsert({ where: { financialYear: fy },
-          create: { financialYear: fy, lastNumber: 1 }, update: { lastNumber: { increment: 1 } } });
-        const number = managedInvoiceNumber(fy, sequence.lastNumber);
+        if (reservation.financialYearLabel.slice(2) !== fy || invoiceFinancialYear(new Date()) !== fy)
+          throw new Error("Accounting financial year differs or reservation has expired. Create a new draft.");
+        const number = reservation.invoiceNumber;
         await tx.managedInvoice.update({ where: { id: invoice.id }, data: { number, status: "REVIEW", seller,
           billTo: { ...buyer, email: billingEmail, state: GST_STATES[review.billingStateCode], stateCode: review.billingStateCode } as Prisma.InputJsonValue,
           taxDetails: { ...(invoice.taxDetails as Record<string, Prisma.InputJsonValue> | null), ...review, eInvoice, reverseCharge: false, financialYear: fy, preparedAt: preparedAt.toISOString() } } });
@@ -342,10 +343,10 @@ export async function changeManagedInvoiceAction(_: ManagedState, form: FormData
         return;
       }
       throw new Error("Invalid invoice status or missing payment reference.");
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000 });
     if (d.operation === "ISSUE") {
       const invoice = await prisma.managedInvoice.findUnique({ where: { id: d.invoiceId }, include: { lines: true } });
-      if (invoice?.status === "ISSUED" && invoice.lines.some(l => l.bookingRequestId)) {
+      if (invoice?.status === "ISSUED") {
         try {
           await prisma.managedInvoice.update({ where: { id: invoice.id }, data: { accountingSyncStarted: true } });
           await publishAnyPay(invoice);
