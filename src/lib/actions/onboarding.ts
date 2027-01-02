@@ -161,6 +161,10 @@ export async function prepareAgreementAction(_: OnboardingState, fd: FormData): 
     const requiredTypes = a.requirements?.includes("Shipment type: Mixed shipments") ? ["DOC", "NON_DOC"] : a.requirements?.includes("Shipment type: Documents") ? ["DOC"] : ["NON_DOC"];
     const missing = requiredTypes.flatMap(type => ["LOCAL", "REGIONAL", "NATIONAL"].filter(zone => !rows.some(row => row.shipmentType === type && row.zone === zone && row.minWeightKg === 0)).map(zone => `${type} ${zone}`));
     if (missing.length) return { ok: false, error: `Add a rate band starting at 0 kg for every agreed type and zone: ${missing.join(", ")}.` };
+    for (const type of requiredTypes) for (const zone of ["LOCAL", "REGIONAL", "NATIONAL"]) {
+        const bands = rows.filter(row => row.shipmentType === type && row.zone === zone).sort((left, right) => left.minWeightKg - right.minWeightKg);
+        if (bands.some((band, index) => index > 0 && band.minWeightKg > bands[index - 1].maxWeightKg)) return { ok: false, error: `${type} ${zone} has a gap between agreed weight bands.` };
+    }
     await prisma.$transaction(async (tx) => {
         const card = await tx.sellRateCard.create({ data: { name: p.data.title, customerId: a.customerId!, tenantId: a.customer!.tenantId, effectiveFrom: new Date(p.data.effectiveFrom), isActive: false, slabs: { create: rows } } });
         await tx.agreement.create({ data: { customerId: a.customerId!, kind: a.accountType === "individual" ? "B2C" : "B2B", templateVersion: template.name + " / " + template.version, title: p.data.title, termsSnapshot: p.data.terms, rateSnapshot: rows, legalReviewedAt: new Date(), sellRateCardId: card.id, signerName: a.name, signerEmail: a.email } });

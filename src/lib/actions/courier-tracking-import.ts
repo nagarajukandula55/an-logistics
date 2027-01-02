@@ -17,8 +17,10 @@ export async function importCourierTrackingAction(form: FormData): Promise<Resul
   try {
     const rows = readCourierTrackingRows(file.name, Buffer.from(await file.arrayBuffer()));
     const codes = [...new Set(rows.map(row => row.trackingCode))];
-    const orders = await prisma.order.findMany({ where: { trackingCode: { in: codes } }, select: { id: true, trackingCode: true, status: true, createdAt: true, bookingState: true, courierPartnerId: true, statusEvents: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } } } });
+    const orders = await prisma.order.findMany({ where: { trackingCode: { in: codes } }, select: { id: true, trackingCode: true, status: true, createdAt: true, bookingState: true, courierPartnerId: true, statusEvents: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true, status: true } } } });
     const byCode = new Map(orders.map(order => [order.trackingCode, order]));
+    const existingEvents = await prisma.orderStatusEvent.findMany({ where: { orderId: { in: orders.map(order => order.id) }, createdAt: { in: rows.map(row => row.eventAt) } }, select: { orderId: true, status: true, createdAt: true } });
+    const existingKeys = new Set(existingEvents.map(event => `${event.orderId}|${event.status}|${event.createdAt.toISOString()}`));
     const state = new Map(orders.map(order => [order.trackingCode, { status: order.status, eventAt: order.statusEvents[0]?.createdAt ?? order.createdAt }]));
     const accepted: typeof rows = [];
     let skipped = 0;
@@ -26,9 +28,10 @@ export async function importCourierTrackingAction(form: FormData): Promise<Resul
       const order = byCode.get(row.trackingCode);
       if (!order) throw new Error(`Row ${row.line}: tracking code not found.`);
       if (!order.courierPartnerId || order.bookingState !== "CONFIRMED") throw new Error(`Row ${row.line}: confirm this courier booking before importing tracking.`);
+      if (existingKeys.has(`${order.id}|${row.status}|${row.eventAt.toISOString()}`)) { skipped++; continue; }
       const previous = state.get(row.trackingCode)!;
+      if (previous.status === row.status && previous.eventAt.getTime() === row.eventAt.getTime()) { skipped++; continue; }
       const issue = validateTrackingStep(previous.status, row.status);
-      if (issue === "Already at this status.") { skipped++; continue; }
       if (issue) throw new Error(`Row ${row.line}: ${issue}`);
       if (row.eventAt < order.createdAt || row.eventAt < previous.eventAt) throw new Error(`Row ${row.line}: event_at precedes the shipment's latest event.`);
       accepted.push(row);
@@ -40,7 +43,7 @@ export async function importCourierTrackingAction(form: FormData): Promise<Resul
         const order = byCode.get(row.trackingCode)!;
         const changed = await tx.order.updateMany({ where: { id: order.id, status: order.status, bookingState: "CONFIRMED" }, data: { status: row.status } });
         if (!changed.count) throw new Error(`Row ${row.line}: shipment changed after preview. Preview the file again.`);
-        await tx.orderStatusEvent.create({ data: { orderId: order.id, status: row.status, createdAt: row.eventAt, note: row.note ?? "Courier tracking import" } });
+        await tx.orderStatusEvent.create({ data: { orderId: order.id, status: row.status, createdAt: row.eventAt, note: row.note ?? (row.status === "DELIVERED" ? "Courier reported delivery; proof of delivery pending" : "Courier tracking import") } });
         order.status = row.status;
       }
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 120000 });

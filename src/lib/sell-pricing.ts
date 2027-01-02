@@ -47,8 +47,8 @@ export async function getSellPrice(
     (await prisma.sellRateCard.findFirst({ where: { audience: "DEFAULT", courierPartnerId: null, tenantId: null, customerId: null, isActive: true, effectiveFrom: { lte: now } }, orderBy: { effectiveFrom: "desc" }, include: { slabs: { where: { isActive: true } } } }));
   if (!card) return null;
 
-  const matching = card.slabs.filter((s) => s.zone === zone && weightKg > s.minWeightKg && weightKg <= s.maxWeightKg && (s.shipmentType === shipmentType || s.shipmentType === null));
-  const slab = matching.find(s => s.shipmentType === shipmentType) ?? matching.find(s => s.shipmentType === null);
+  const matching = card.slabs.filter((s) => s.zone === zone && weightKg > s.minWeightKg && weightKg <= s.maxWeightKg && (s.shipmentType === shipmentType || s.shipmentType == null));
+  const slab = matching.find(s => s.shipmentType === shipmentType) ?? matching.find(s => s.shipmentType == null);
   if (!slab) return null;
 
   return { price: slab.price, minMarginPercent: card.minMarginPercent, sellRateCardId: card.id };
@@ -103,8 +103,8 @@ export async function getSignedCustomerSellPrice(
   if (!card.isActive || card.effectiveFrom > new Date() || !matchesSignedRateSnapshot(card.agreementRateSnapshot, card.slabs)) {
     return { hasSignedAgreement: true, price: 0, minMarginPercent: card.minMarginPercent, sellRateCardId: card.id };
   }
-  const matching = card.slabs.filter((s) => s.zone === zone && weightKg > s.minWeightKg && weightKg <= s.maxWeightKg && (s.shipmentType === shipmentType || s.shipmentType === null));
-  const slab = matching.find(s => s.shipmentType === shipmentType) ?? matching.find(s => s.shipmentType === null);
+  const matching = card.slabs.filter((s) => s.zone === zone && weightKg > s.minWeightKg && weightKg <= s.maxWeightKg && (s.shipmentType === shipmentType || s.shipmentType == null));
+  const slab = matching.find(s => s.shipmentType === shipmentType) ?? matching.find(s => s.shipmentType == null);
   if (!slab) return { hasSignedAgreement: true, price: 0, minMarginPercent: card.minMarginPercent, sellRateCardId: card.id };
   return { hasSignedAgreement: true, price: slab.price, minMarginPercent: card.minMarginPercent, sellRateCardId: card.id };
 }

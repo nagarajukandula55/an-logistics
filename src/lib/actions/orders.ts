@@ -14,7 +14,7 @@ import { getSignedCustomerSellPrice, hasSignedCustomerRateAgreement } from "@/li
 import { determineZone } from "@/lib/zone";
 import { escapeTelegramHtml, notifyOpsTelegram } from "@/lib/telegram";
 import { isGoogleDriveConfigured } from "@/lib/google-drive";
-import { importBytesAsManagedFile, importUrlAsManagedFile } from "@/lib/managed-files";
+import { importBytesAsManagedFile } from "@/lib/managed-files";
 import { ORDER_NEXT_STATUS } from "@/lib/order-status-transitions";
 
 const createOrderSchema = z.object({
@@ -268,7 +268,7 @@ export async function advanceOrderStatusAction(formData: FormData) {
 const manualBookingSchema = z.object({
   orderId: z.string().min(1),
   providerRef: z.string().trim().min(1, "Enter the courier docket or booking number").max(120),
-  labelUrl: z.string().trim().url("Enter a valid document URL").optional().or(z.literal("")),
+  labelUrl: z.string().trim().url("Enter a valid document URL").refine(value => value.startsWith("https://"), "Use a secure HTTPS document URL").optional().or(z.literal("")),
   note: z.string().trim().max(500).optional(),
 });
 
@@ -297,16 +297,7 @@ export async function completeManualCourierBookingAction(formData: FormData) {
     });
     return updated.statusEvents[0];
   });
-  let partnerDocumentUrl = labelUrl || null;
-  if (labelUrl && isGoogleDriveConfigured()) {
-    try {
-      const managed = await importUrlAsManagedFile({ url: labelUrl, name: `${order.trackingCode}-courier-document`, category: "COURIER_DOCUMENT", orderId, customerId: order.customerId });
-      partnerDocumentUrl = `/api/files/${managed.id}`;
-      await prisma.order.update({ where: { id: orderId }, data: { providerLabelUrl: partnerDocumentUrl } });
-    } catch (error) {
-      console.error("Manual courier document could not be copied to Google Drive", error);
-    }
-  }
+  const partnerDocumentUrl = labelUrl || null;
   const updatedOrder = { ...order, providerRef, providerLabelUrl: partnerDocumentUrl, bookingState: "CONFIRMED" };
   await dispatchOrderStatusNotifications(updatedOrder, event);
   await notifyOpsTelegram(TelegramNotificationEvent.AGENT_ALERT, `<b>Manual courier booking completed</b>\n${escapeTelegramHtml(order.trackingCode)}\nDocket: ${escapeTelegramHtml(providerRef)}${labelUrl ? `\nDocument: ${escapeTelegramHtml(labelUrl)}` : "\nDocument: not attached"}`).catch((error) => console.error("[notifications] manual booking alert failed:", error));

@@ -37,7 +37,7 @@ export function readCourierTrackingRows(name: string, bytes: Buffer): TrackingRo
 
 export function validateTrackingStep(current: OrderStatus, next: OrderStatus) {
   if (current === OrderStatus.CANCELLED || current === OrderStatus.DELIVERED || current === OrderStatus.FAILED) return "Shipment is already closed.";
-  if (current === next) return "Already at this status.";
+  if (current === next) return null;
   if ((rank[next] ?? 0) <= (rank[current] ?? 0)) return "Status would move backwards.";
   return null;
 }
