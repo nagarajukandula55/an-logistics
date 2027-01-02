@@ -19,11 +19,11 @@ Global settings and payment instructions now require an internal administrator. 
 
 ## Deployment safeguards
 
-- Preview and Production previously shared a database. Verify the current scopes before running writes or migrations. The build script runs Prisma migrations against the configured database.
+- Preview and Production previously shared a database. Verify the current scopes before running writes. Preview builds now skip migrations. Migrate isolated preview databases through a separately controlled process.
 - Use an isolated test database and test provider accounts for transaction acceptance. Remove only audit-created records after verification.
 - A configured status checks the presence of settings. Provider connectivity and permissions require separate verification.
-- Managed courier imports currently accept one customer per upload. Approved surcharge is passed through explicitly. A My Biz Flow quote with a different billed weight requires reconciliation before invoicing.
-- Managed invoices are issued locally before ANy Pay publication is attempted. If publication is uncertain, reconcile with Accounting before retrying.
+- Managed courier imports support multiple customers with per-AWB confirmation. Approved surcharge is passed through explicitly. A My Biz Flow weight discrepancy requires a partner-agreed quote revision.
+- Managed invoices remain in review while Accounting publication is pending. Retry the same frozen invoice after checking Accounting. The stable invoice number is used for idempotency.
 
 ## Release evidence to collect
 

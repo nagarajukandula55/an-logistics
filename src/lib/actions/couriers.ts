@@ -264,7 +264,8 @@ const apiConfigSchema = z.object({
 export async function createOrUpdateApiConfigAction(
   formData: FormData
 ): Promise<{ error: string } | { error?: undefined }> {
-  await requireCourierOperator();
+  const context = await requireCourierOperator();
+  if (context.session.user.role !== "ADMIN") throw new Error("Internal administrator access required to change courier credentials.");
 
   const parsed = apiConfigSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {

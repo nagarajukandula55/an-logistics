@@ -2,6 +2,13 @@
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 
+// Preview builds may point at the production database. Migrate isolated preview
+// databases explicitly through the migration workflow before deploying them.
+if (process.env.VERCEL_ENV === "preview") {
+  process.stdout.write("Skipping database migrations during Preview build.\n");
+  process.exit(0);
+}
+
 const prisma = path.join(path.dirname(require.resolve("prisma/package.json")), "build", "index.js");
 const maxAttempts = 6;
 

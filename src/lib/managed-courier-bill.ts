@@ -6,6 +6,7 @@ export type ManagedCourierBill = {
   status: "PENDING" | "APPROVED"; sourceFile: string; sourceHash: string; sourceFileId: string;
   courier: string; billedWeightKg: number; courierChargePaisa: number; surchargePaisa: number;
   billedAt: string; note: string; approvedSurchargePaisa?: number; approvalNote?: string; approvedAt?: string;
+  quoteApprovedAt?: string; quoteBilledWeightKg?: number;
 };
 const aliases: Record<BillField, string[]> = {
   awb: ["awb", "awb_no", "awb_number", "tracking_code", "tracking_number", "docket_no"],

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getManagedCourierBill } from "@/lib/managed-courier-bill";
 import { requireOnboardingAdminPage } from "@/lib/onboarding";
 import { prisma } from "@/lib/prisma";
 import { BizFlowAdminForm } from "@/components/BizFlowAdminForm";
@@ -46,7 +47,9 @@ export default async function BizFlowPartners({ searchParams }: { searchParams: 
         try { boxes = storedBoxes(s); } catch { return []; }
         const snapshot = s.pickupSnapshot as { pincode?: string; state?: string | null } | null;
         const zone = mlbPickupZone(snapshot?.pincode ?? r.request.location.pincode, c.mlbZoneOverrides, snapshot?.state ?? r.request.location.state).zone;
+        const bill = !prepaid && r.request.shipment ? getManagedCourierBill(r.request.shipment.billingReview) : null;
         return [{ id: r.requestId, awb: prepaid ? `REQ-${r.requestId}` : r.request.shipment!.awb, zone, boxes,
+          billedWeight: bill?.status === "APPROVED" ? bill.billedWeightKg : undefined,
           rto: !prepaid && s.status === "RTO", approved: !!r.quoteApprovedAt && r.approvedInsurancePaisa != null && r.approvedDivisor != null &&
             (s.status === "RTO" ? !!r.approvedRtoPaisa : !r.approvedRtoPaisa),
           insurancePaisa: r.request.restrictedGoodsClear ? r.request.insurancePremiumPaisa : null, insuranceRequired: r.request.insuranceRequired }];

@@ -55,7 +55,7 @@ const status = z.object({ invoiceId: z.string(), invoiceNumber: z.string(), gran
   payments: z.array(z.object({ amount: z.string(), reference: z.string().nullable(), method: z.string() })) });
 const fields = (v: unknown) => v && typeof v === "object" ? v as Record<string, unknown> : {};
 
-export async function publishAnyPay(invoice: ManagedInvoice & { lines: ManagedInvoiceLine[] }) {
+export async function publishAnyPay(invoice: ManagedInvoice & { lines: ManagedInvoiceLine[] }, options?: { pendingIssue: boolean }) {
   if (invoice.status !== "ISSUED" || invoice.paymentClaimRef) throw new Error("Only an issued invoice without a payment claim can be linked.");
   const { businessId, origin } = config();
   const business = identity.parse(await call("/api/external/business"));
@@ -80,7 +80,8 @@ export async function publishAnyPay(invoice: ManagedInvoice & { lines: ManagedIn
   if (result.invoiceNumber !== invoice.number || paise(result.grandTotal) !== invoice.totalPaisa)
     throw new Error("Accounting invoice does not match the logistics invoice.");
   if (result.checkoutUrl && !validCheckoutUrl(result.checkoutUrl, origin, result.invoiceId)) throw new Error("Invalid ANy Pay checkout link.");
-  const linked = await prisma.managedInvoice.updateMany({ where: { id: invoice.id, status: "ISSUED", paymentClaimRef: null,
+  const linked = await prisma.managedInvoice.updateMany({ where: { id: invoice.id, status: options?.pendingIssue ? "REVIEW" : "ISSUED",
+    ...(options?.pendingIssue ? { accountingSyncStarted: true } : {}), paymentClaimRef: null,
     OR: [{ accountingInvoiceId: null }, { accountingInvoiceId: result.invoiceId }] },
     data: { accountingInvoiceId: result.invoiceId, accountingCheckoutUrl: result.checkoutUrl ?? null } });
   if (!linked.count) throw new Error("Invoice changed while linking. Reconcile with Accounting.");

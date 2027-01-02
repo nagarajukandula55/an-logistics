@@ -9,7 +9,8 @@ import { importBytesAsManagedFile } from "@/lib/managed-files";
 import { readManagedImport } from "@/lib/managed-import";
 import { defaultBillMapping, getManagedCourierBill, readManagedCourierBill, type ManagedCourierBill } from "@/lib/managed-courier-bill";
 
-type Preview = { awb: string; bookedWeight: number | null; billedWeight: number; courierCharge: number; surcharge: number };
+type Preview = { awb: string; bookedWeight: number | null; billedWeight: number; courierCharge: number; surcharge: number;
+  customers: { id: string; name: string; logisticsId: string }[] };
 type Result = { ok: boolean; error?: string; message?: string; headers?: string[]; mapping?: Record<string, string>; rows?: Preview[] };
 function failure(e: unknown): Result {
   return { ok: false, error: e instanceof Error && !e.name.startsWith("Prisma") ? e.message : "Could not process the courier bill." };
@@ -36,31 +37,45 @@ export async function importManagedCourierBill(form: FormData): Promise<Result> 
   try {
     const file = fileFrom(form), bytes = await file.arrayBuffer();
     const customerId = String(form.get("customerId") ?? ""), courierId = String(form.get("courierId") ?? "");
+    const multi = form.get("multi") === "yes";
     const [customer, courier] = await Promise.all([
-      prisma.customer.findFirst({ where: { id: customerId, managedOperations: true, isActive: true } }),
+      multi ? Promise.resolve(null) : prisma.customer.findFirst({ where: { id: customerId, managedOperations: true, isActive: true } }),
       prisma.courierPartner.findFirst({ where: { id: courierId, status: "ACTIVE" } }),
     ]);
-    if (!customer || !courier) throw new Error("Select an active managed customer and courier.");
+    if ((!multi && !customer) || !courier) throw new Error("Select an active managed customer and courier.");
     const rows = readManagedCourierBill(file.name, Buffer.from(bytes), String(form.get("mapping") ?? ""));
-    const shipments = await prisma.managedShipment.findMany({ where: { customerId, awb: { in: rows.map(r => r.awb) } },
-      include: { invoiceLine: { select: { id: true } } } });
-    const byAwb = new Map(shipments.map(s => [s.awb, s]));
+    const shipments = await prisma.managedShipment.findMany({ where: { ...(multi ? {} : { customerId }),
+      customer: { managedOperations: true, isActive: true }, awb: { in: rows.map(r => r.awb) } },
+      include: { invoiceLine: { select: { id: true } }, customer: { select: { id: true, name: true, logisticsId: true } } } });
+    const byAwb = new Map<string, typeof shipments>();
+    for (const s of shipments) byAwb.set(s.awb, [...(byAwb.get(s.awb) ?? []), s]);
+    let mapping: Record<string, string> = {};
+    if (form.get("commit") === "yes" && multi) {
+      try { mapping = JSON.parse(String(form.get("customerMap") ?? "{}")); } catch { throw new Error("Invalid customer mapping."); }
+      if (!mapping || typeof mapping !== "object" || Array.isArray(mapping)) throw new Error("Invalid customer mapping.");
+    }
+    const matched = new Map<string, typeof shipments[number]>();
     const hash = createHash("sha256").update(Buffer.from(bytes)).update(String(form.get("mapping") ?? "")).digest("hex");
     for (const row of rows) {
-      const s = byAwb.get(row.awb);
-      if (!s) throw new Error(`${row.awb} does not belong to the selected customer.`);
+      const options = byAwb.get(row.awb) ?? [];
+      if (!options.length) throw new Error(`${row.awb} has no matching managed customer.`);
+      const s = multi && form.get("commit") === "yes" ? options.find(o => o.customerId === mapping[row.awb]) : options.length === 1 ? options[0] : undefined;
+      if (!s && form.get("commit") === "yes") throw new Error(`Confirm the customer mapping for ${row.awb}.`);
+      if (!s) continue;
+      matched.set(row.awb, s);
       if (s.invoiceLine) throw new Error(`${row.awb} already belongs to an invoice.`);
       const old = getManagedCourierBill(s.billingReview);
       if (old && old.sourceHash === hash) throw new Error(`${row.awb} already has this file imported.`);
     }
-    const preview = rows.map(r => ({ awb: r.awb, bookedWeight: byAwb.get(r.awb)!.weightKg,
-      billedWeight: r.billedWeightKg, courierCharge: r.courierChargePaisa / 100, surcharge: r.surchargePaisa / 100 }));
+    const preview = rows.map(r => ({ awb: r.awb, bookedWeight: matched.get(r.awb)?.weightKg ?? null,
+      billedWeight: r.billedWeightKg, courierCharge: r.courierChargePaisa / 100, surcharge: r.surchargePaisa / 100,
+      customers: (byAwb.get(r.awb) ?? []).map(s => s.customer) }));
     if (form.get("commit") !== "yes") return { ok: true, rows: preview };
-    const source = await importBytesAsManagedFile({ name: `courier-bill-${file.name}`, customerId, category: "OTHER",
+    const source = await importBytesAsManagedFile({ name: `courier-bill-${file.name}`, customerId: multi ? undefined : customerId, category: "OTHER",
       mimeType: file.name.toLowerCase().endsWith(".csv") ? "text/csv" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes });
     await prisma.$transaction(async tx => {
       for (const row of rows) {
-        const s = byAwb.get(row.awb)!;
+        const s = matched.get(row.awb)!;
         const current = await tx.managedShipment.findFirst({ where: { id: s.id, invoiceLine: null } });
         if (!current || JSON.stringify(current.billingReview) !== JSON.stringify(s.billingReview))
           throw new Error(`${row.awb} changed during import. Preview again.`);

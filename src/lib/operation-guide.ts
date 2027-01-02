@@ -80,11 +80,11 @@ export const operationGuide: GuideSection[] = [
     "Create the customer invoice only after approving differences. This import applies to Shipments orders; Managed clients use a separate billing workflow."
   ] },
   { id: "managed-courier-bills", title: "Import and approve managed courier bills", group: "Billing", href: "/billing/managed-courier-bills", audience: "ADMIN", steps: [
-    "Select the customer and courier, then upload the CSV or XLSX bill. Use one customer per upload. Map AWB, billed weight, courier charge, bill date and the optional surcharge and note columns.",
-    "Preview matches. Every AWB must belong to the selected customer and be unbilled. Compare booked and billed weight before confirming import for review.",
+    "Select the customer and courier, or choose Multi-customer upload. Map AWB, billed weight, courier charge, bill date and the optional surcharge and note columns.",
+    "Preview matches and confirm the customer for each AWB. Every shipment must be unbilled. Compare booked and billed weight before confirming import for review.",
     "In Unbilled reviews, enter the surcharge to pass to the customer, including zero if it is absorbed. Record the reason and approve each review.",
     "Open the customer’s managed invoicing and create the draft for the billing period. Direct-client freight uses billed weight rounded to the agreed step and the saved customer rate. Review the draft, tax and surcharge before preparing and issuing.",
-    "My Biz Flow invoices retain the approved quote. A different courier weight blocks invoicing until the quote discrepancy is resolved. Courier cost remains internal."
+    "For My Biz Flow, reapprove the quote using the courier billed weight when the partner agrees. Confirm the revised quote before invoicing. Courier cost remains internal."
   ] },
   { id: "charge-sources", title: "Understand charge sources and calculations", group: "Pricing", href: "/client-operations", audience: "OPERATIONS", steps: [
     "Source the shipment measurements from the booking or recorded boxes. For each box, compare actual kg with length × width × height in cm divided by the agreed volumetric divisor. Sum the larger weight for each box.",
