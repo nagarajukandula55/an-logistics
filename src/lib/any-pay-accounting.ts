@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { rupeesToPaise as paise, validCheckoutUrl } from "@/lib/any-pay-validation";
 import { GST_STATES } from "@/lib/gst-state-codes";
 import { queueManagedEvent } from "@/lib/managed-notifications";
+import { hydrateInvoiceDriveAssets } from "@/lib/managed-document-storage";
 
 function config() {
   const key = process.env.AN_ACCOUNTING_API_KEY?.trim();
@@ -69,9 +70,31 @@ export async function publishAnyPay(invoice: ManagedInvoice & { lines: ManagedIn
     throw new Error("Accounting business state must match the seller GSTIN state.");
   if (!invoice.issuedAt || !invoice.dueAt || !billingState || !buyer.name || !buyer.address || invoice.totalPaisa <= 0)
     throw new Error("Invoice dates, buyer billing details and state are required.");
+  const snapshots = Array.isArray((invoice.taxDetails as Record<string, unknown>)?.shipmentSnapshots)
+    ? (invoice.taxDetails as { shipmentSnapshots: unknown[] }).shipmentSnapshots.map(fields) : [];
+  const assets = await hydrateInvoiceDriveAssets(invoice.taxDetails) as Record<string, unknown>;
+  const bank = (invoice.seller as Record<string, unknown>)?.bankDetails;
+  const document = {
+    sellerEmail: seller.email || undefined, sellerPhone: seller.phone || undefined,
+    buyerEmail: buyer.email || undefined, buyerPhone: buyer.phone || undefined,
+    bankDetails: bank || undefined,
+    billingPeriod: details.billingFrom && details.billingTo ? `${details.billingFrom} to ${details.billingTo}` : undefined,
+    paymentDays: invoice.paymentDays, sacCode: String(details.sacCode),
+    placeOfSupply: billingState, sellerState: GST_STATES[String(seller.stateCode)], buyerState: billingState,
+    irn: typeof details.irn === "string" ? details.irn : undefined,
+    signedQr: typeof assets.signedQr === "string" ? assets.signedQr : undefined,
+    lines: invoice.lines.map(l => {
+      const snapshot = snapshots.find(s => s.awb === l.awb);
+      return { awb: l.awb, chargeableKg: l.chargeableKg, amountPaisa: l.amountPaisa, taxPaisa: l.taxPaisa,
+        taxBasisPoints: l.taxBasisPoints, insurancePaisa: l.insurancePaisa ?? undefined, extrasPaisa: l.extrasPaisa ?? undefined,
+        deliveryAddress: l.deliveryAddress ?? undefined, pricingNote: l.pricingNote ?? undefined,
+        bookedDate: snapshot?.bookedDate || undefined, destination: snapshot?.destination || undefined };
+    }),
+  };
   const result = checkout.parse(await call("/api/external/sales", {
     externalOrderId: `an-logistics:${invoice.number}`, externalSource: "an-logistics", logisticsInvoiceNumber: invoice.number,
     expectedTotalPaisa: invoice.totalPaisa, issuedAt: invoice.issuedAt.toISOString(), dueAt: invoice.dueAt.toISOString(),
+    logisticsDocument: document,
     ...(typeof details.irn === "string" ? { logisticsIrn: details.irn } : {}),
     customer: { name: String(buyer.name), billingAddress: String(buyer.address), state: billingState, ...(buyer.gstin ? { gstin: String(buyer.gstin) } : {}) },
     lines: invoice.lines.map(l => ({ description: `Logistics ${l.bookingRequestId ? "request" : "AWB"} ${l.awb}`, quantity: 1, rate: l.amountPaisa / 100,
