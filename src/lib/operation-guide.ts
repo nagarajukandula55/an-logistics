@@ -79,6 +79,13 @@ export const operationGuide: GuideSection[] = [
     "Save the reviewed import, then approve each customer amount. The proposal uses the agreed customer rate for the billed weight and route, plus an applicable reseller margin. Courier cost and surcharge are displayed for review and are not added automatically.",
     "Create the customer invoice only after approving differences. This import applies to Shipments orders; Managed clients use a separate billing workflow."
   ] },
+  { id: "managed-courier-bills", title: "Import and approve managed courier bills", group: "Billing", href: "/billing/managed-courier-bills", audience: "ADMIN", steps: [
+    "Select the customer and courier, then upload the CSV or XLSX bill. Use one customer per upload. Map AWB, billed weight, courier charge, bill date and the optional surcharge and note columns.",
+    "Preview matches. Every AWB must belong to the selected customer and be unbilled. Compare booked and billed weight before confirming import for review.",
+    "In Unbilled reviews, enter the surcharge to pass to the customer, including zero if it is absorbed. Record the reason and approve each review.",
+    "Open the customer’s managed invoicing and create the draft for the billing period. Direct-client freight uses billed weight rounded to the agreed step and the saved customer rate. Review the draft, tax and surcharge before preparing and issuing.",
+    "My Biz Flow invoices retain the approved quote. A different courier weight blocks invoicing until the quote discrepancy is resolved. Courier cost remains internal."
+  ] },
   { id: "charge-sources", title: "Understand charge sources and calculations", group: "Pricing", href: "/client-operations", audience: "OPERATIONS", steps: [
     "Source the shipment measurements from the booking or recorded boxes. For each box, compare actual kg with length × width × height in cm divided by the agreed volumetric divisor. Sum the larger weight for each box.",
     "For a direct managed client, round the total up to the agreed weight step. Freight is the number of steps multiplied by the saved price per step. The billing review saves the rate and charge decisions.",
@@ -102,7 +109,7 @@ export const operationGuide: GuideSection[] = [
     "Freight equals the number of steps times the agreed price per step. Add approved insurance and extras. The direct review currently calculates requested insurance at 2.5% of declared value.",
     "My Biz Flow uses the approved MLB quote, including its stored insurance and extras. Reapprove when measurements or the return status change.",
     "Review the draft, seller and buyer details, SAC, place of supply and tax treatment. Prepare the number from Accounting, review the particulars and issue only after approval.",
-    "Managed invoices currently use reviewed shipment or approved quote data. The courier-bill import under Billing operates on separate Shipments orders and does not automatically replace managed chargeable weight."
+    "For managed monthly or fortnightly invoices, import and approve the courier bill under Managed courier bills first. Direct-client billing uses the approved billed weight. Review the draft before issuing."
   ] },
   { id: "payments", title: "Verify payments and reconcile", group: "Billing", href: "/client-operations", audience: "OPERATIONS", steps: [
     "Check the invoice amount and payment reference against Accounting or the bank statement.",

@@ -1,7 +1,7 @@
 import type { ManagedInvoice, ManagedInvoiceLine } from "@prisma/client";
 import { PrintInvoice } from "@/components/ManagedLaunchForms";
 import { LogisticsInvoiceDocument } from "@/components/LogisticsInvoiceDocument";
-import { amountInWords, invoiceDisplayDetails } from "@/lib/invoice-particulars";
+import { amountInWords, invoiceDisplayDetails, invoiceShipmentSnapshots } from "@/lib/invoice-particulars";
 import { invoiceLocalDate } from "@/lib/gst-state-codes";
 import { hydrateInvoiceDriveAssets } from "@/lib/managed-document-storage";
 
@@ -26,6 +26,6 @@ export async function ManagedInvoiceView({ invoice, allowPrint = false }: { invo
     billingPeriod: details?.billingPeriod ?? undefined,
     seller: fields(invoice.seller), buyer: fields(invoice.billTo), bankDetails: bankDetails((invoice.seller as Record<string, unknown> | null)?.bankDetails),
     details: details ? { ...details, amountInWords: amountInWords(invoice.totalPaisa) } : null,
-    subtotal: invoice.subtotalPaisa, tax: invoice.taxPaisa, total: invoice.totalPaisa, lines: invoice.lines,
+    subtotal: invoice.subtotalPaisa, tax: invoice.taxPaisa, total: invoice.totalPaisa, lines: invoice.lines, shipments: invoiceShipmentSnapshots(taxDetails),
   }}/>;
 }

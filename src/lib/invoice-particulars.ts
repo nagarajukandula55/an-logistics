@@ -47,6 +47,10 @@ export function amountInWords(paisa: number) {
   const rupees = Math.floor(paisa / 100), remainder = paisa % 100;
   return `Rupees ${words(rupees)}${remainder ? ` and ${words(remainder)} Paise` : ""} Only`;
 }
+export function invoiceShipmentSnapshots(details: unknown) {
+  const d = details && typeof details === "object" && !Array.isArray(details) ? details as Record<string, unknown> : {};
+  return z.array(z.object({ awb: z.string(), bookedDate: z.string(), destination: z.string(), courierSurchargePaisa: z.number().int().nonnegative().optional() })).catch([]).parse(d.shipmentSnapshots);
+}
 export function invoiceDisplayDetails(details: unknown, seller: unknown, taxPaisa: number, lines: { amountPaisa: number; taxPaisa: number; taxBasisPoints: number }[] = []) {
   if (!details || typeof details !== "object" || !seller || typeof seller !== "object") return null;
   const d = details as Record<string, unknown>, s = seller as Record<string, unknown>;
@@ -64,7 +68,7 @@ export function invoiceDisplayDetails(details: unknown, seller: unknown, taxPais
   return { sacCode: String(d.sacCode ?? ""), placeOfSupply: stateLabel(d.placeOfSupplyCode), sellerState: stateLabel(s.stateCode),
     buyerState: stateLabel(String(d.billingStateCode ?? "")), reverseCharge: Boolean(d.reverseCharge),
     billingPeriod: typeof d.billingFrom === "string" && typeof d.billingTo === "string" ? `${d.billingFrom} to ${d.billingTo}` : null,
-    shipments: z.array(z.object({ awb: z.string(), bookedDate: z.string(), destination: z.string() })).catch([]).parse(d.shipmentSnapshots),
+    shipments: invoiceShipmentSnapshots(d),
     signatory: String(s.signatory ?? ""), irn: typeof d.irn === "string" ? d.irn : null,
     signedQr: typeof d.signedQr === "string" && d.signedQr.startsWith("data:image/png;base64,") ? d.signedQr : null,
     ...totals, taxRows };

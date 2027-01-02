@@ -7,8 +7,9 @@ export type LogisticsInvoiceDocumentData = {
   bankDetails?: { bankName: string; accountHolderName: string | null; accountNumber: string; ifsc: string | null } | null;
   details?: { sacCode: string; placeOfSupply: string; sellerState: string; buyerState: string; reverseCharge: boolean;
     cgst: number; sgst: number; igst: number; amountInWords?: string; irn?: string | null; signedQr?: string | null;
-    shipments?: { awb: string; bookedDate: string; destination: string }[] } | null;
+    shipments?: { awb: string; bookedDate: string; destination: string; courierSurchargePaisa?: number }[] } | null;
   subtotal: number; tax: number; total: number; paymentRef?: string | null;
+  shipments?: { awb: string; bookedDate: string; destination: string; courierSurchargePaisa?: number }[];
   lines: { awb: string; chargeableKg: number; amountPaisa: number; taxPaisa: number; taxBasisPoints: number;
     insurancePaisa?: number | null; extrasPaisa?: number | null; deliveryAddress?: string | null; pricingNote?: string | null;
     steps?: number; stepKg?: number; pricePerStepPaisa?: number }[];
@@ -57,8 +58,10 @@ export function LogisticsInvoiceDocument({ data: d, printControl }: { data: Logi
   const charges = new Map<string, { label: string; rate: number; taxable: number; tax: number }>();
   for (const l of d.lines) {
     const insurance = l.insurancePaisa ?? 0, extras = l.extrasPaisa ?? 0;
+    const surcharge = Math.min(extras, (d.shipments ?? d.details?.shipments)?.find(s => s.awb === l.awb)?.courierSurchargePaisa ?? 0);
     const parts = [{ label: "Courier freight", amount: l.amountPaisa - insurance - extras },
-      { label: "Insurance", amount: insurance }, { label: "Additional charges", amount: extras }].filter(p => p.amount > 0);
+      { label: "Insurance", amount: insurance }, { label: "Courier surcharge", amount: surcharge },
+      { label: "Additional charges", amount: extras - surcharge }].filter(p => p.amount > 0);
     let remainingTax = l.taxPaisa;
     parts.forEach((p, i) => {
       const tax = i === parts.length - 1 ? remainingTax : Math.round(l.taxPaisa * p.amount / l.amountPaisa);
@@ -123,15 +126,16 @@ export function LogisticsInvoiceDocument({ data: d, printControl }: { data: Logi
     <div className="li-footer">AN Logistics · a unit of AN Group</div>
     {!!d.lines.length && <div className="li-note li-annexure"><div className="li-section">Shipment and Charge Calculation Annexure · {d.number}</div>
       <table><thead><tr><th>#</th><th>Reference</th><th>Date / destination</th><th>Chargeable kg</th><th>Rate basis</th>
-        <th>Freight</th><th>Insurance</th><th>Extras</th></tr></thead>
+        <th>Freight</th><th>Insurance</th><th>Surcharge</th><th>Other extras</th></tr></thead>
         <tbody>{d.lines.map((line, i) => {
-          const shipment = d.details?.shipments?.find(s => s.awb === line.awb);
+          const shipment = (d.shipments ?? d.details?.shipments)?.find(s => s.awb === line.awb);
           const freight = line.amountPaisa - (line.insurancePaisa ?? 0) - (line.extrasPaisa ?? 0);
           const hasRateSteps = line.steps != null && line.stepKg != null && line.pricePerStepPaisa != null &&
             line.steps * line.pricePerStepPaisa === freight;
           return <tr key={line.awb}><td>{i + 1}</td><td>{line.awb}</td><td>{shipment?.bookedDate || "—"}<br/>{shipment?.destination || "—"}</td>
             <td>{line.chargeableKg}</td><td>{hasRateSteps ? `${line.steps} × ${line.stepKg} kg @ ${money(line.pricePerStepPaisa!)}` : "Approved quote"}</td>
-            <td>{money(freight)}</td><td>{money(line.insurancePaisa ?? 0)}</td><td>{money(line.extrasPaisa ?? 0)}</td></tr>;
+            <td>{money(freight)}</td><td>{money(line.insurancePaisa ?? 0)}</td><td>{money(shipment?.courierSurchargePaisa ?? 0)}</td>
+            <td>{money((line.extrasPaisa ?? 0) - (shipment?.courierSurchargePaisa ?? 0))}</td></tr>;
         })}</tbody></table>
       <table><thead><tr><th>Reference</th><th>Taxable</th><th>GST</th><th>Total</th></tr></thead>
         <tbody>{d.lines.map(line => <tr key={line.awb}><td>{line.awb}</td><td>{money(line.amountPaisa)}</td>

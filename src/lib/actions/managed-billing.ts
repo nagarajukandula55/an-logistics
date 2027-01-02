@@ -17,6 +17,7 @@ import type { ManagedState } from "@/lib/actions/managed-operations";
 import { storeShipmentDocument } from "@/lib/managed-document-storage";
 import { bookingMetaSchema, shipmentContentsSchema, insurancePremiumPaisa } from "@/lib/biz-flow-integration";
 import { isInstantRequest } from "@/lib/managed-billing-mode";
+import { approvedBillWeight, getManagedCourierBill } from "@/lib/managed-courier-bill";
 
 const id = z.string().min(1);
 function result(error: unknown): ManagedState {
@@ -168,7 +169,10 @@ export async function reviewDirectShipmentBillingAction(_: ManagedState, form: F
         insurancePaisa: insurance === "yes" ? Math.round(declaredValuePaisa / 40) : 0, extrasPaisa, reason,
         reviewedAt: new Date().toISOString(), rate: { stepKg: rate.stepKg, divisor: rate.divisor,
           pricePerStepPaisa: rate.pricePerStepPaisa, taxBasisPoints: rate.taxBasisPoints } });
-      await tx.managedShipment.update({ where: { id: shipment.id }, data: { billingReview: review } });
+      const courierBill = getManagedCourierBill(shipment.billingReview);
+      await tx.managedShipment.update({ where: { id: shipment.id }, data: { billingReview: {
+        ...review, ...(courierBill ? { courierBill } : {}),
+      } as unknown as Prisma.InputJsonObject } });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     refresh(); return { ok: true, message: "Shipment billing review saved." };
   } catch (error) { return result(error); }
@@ -217,14 +221,21 @@ export async function draftManagedInvoiceAction(_: ManagedState, form: FormData)
       const rate = customer.managedRate, biz = customer.bizFlowConnection;
       if (biz ? biz.paymentDays == null : !rate) throw new Error("Billing terms are missing.");
       const lines = shipments.map(s => {
+        const bill = getManagedCourierBill(s.billingReview);
+        if (bill && bill.status !== "APPROVED") throw new Error(`Approve the courier bill for AWB ${s.awb} first.`);
+        if (!bill && customer.managedBillingCycle !== "PER_SHIPMENT")
+          throw new Error(`Import and approve the courier bill for AWB ${s.awb} first.`);
+        const surcharge = bill?.approvedSurchargePaisa ?? 0;
         const legacyDirect = !!cutover && !!biz && !s.requests.some(r => r.bizFlowRequest?.partnerRef === biz.partnerRef);
         if (!biz || legacyDirect) {
           const parsed = directBillingReview.safeParse(s.billingReview);
           if (!parsed.success) throw new Error(`Review billing, insurance and charges for AWB ${s.awb} first.`);
-          const review = parsed.data, price = priceManagedShipment(s, review.rate);
-          const amountPaisa = price.amountPaisa + review.insurancePaisa + review.extrasPaisa;
+          const review = parsed.data, bookedPrice = priceManagedShipment(s, review.rate);
+          const steps = bill ? approvedBillWeight(bill, review.rate.stepKg) : bookedPrice.steps;
+          const price = { steps, chargeableKg: Number((steps * review.rate.stepKg).toFixed(6)), amountPaisa: steps * review.rate.pricePerStepPaisa };
+          const amountPaisa = price.amountPaisa + review.insurancePaisa + review.extrasPaisa + surcharge;
           return { shipmentId: s.id, awb: s.awb, ...price, amountPaisa, insurancePaisa: review.insurancePaisa,
-            extrasPaisa: review.extrasPaisa, pricingNote: review.reason || null,
+            extrasPaisa: review.extrasPaisa + surcharge, pricingNote: review.reason || null,
             taxPaisa: Math.round(amountPaisa * review.rate.taxBasisPoints / 10000), stepKg: review.rate.stepKg,
             pricePerStepPaisa: review.rate.pricePerStepPaisa, taxBasisPoints: review.rate.taxBasisPoints };
         }
@@ -234,11 +245,14 @@ export async function draftManagedInvoiceAction(_: ManagedState, form: FormData)
         if ((s.status === "RTO" && !quote.approvedRtoPaisa) || (s.status === "DELIVERED" && quote.approvedRtoPaisa)) throw new Error(`Reapprove the return charge for AWB ${s.awb}.`);
         const kg = boxWeights(storedBoxes(s), quote.approvedDivisor).chargeableKg;
         if (kg !== quote.approvedChargeableKg) throw new Error(`Measurements changed. Reapprove the quote for AWB ${s.awb}.`);
+        if (bill && Math.abs(bill.billedWeightKg - kg) > 0.000001)
+          throw new Error(`Courier weight differs from the approved MLB quote for AWB ${s.awb}. Resolve the quote before invoicing.`);
+        const amountPaisa = quote.approvedAmountPaisa + surcharge;
         return { shipmentId: s.id, awb: s.awb, chargeableKg: kg, steps: 1, stepKg: kg, pricePerStepPaisa: quote.approvedAmountPaisa,
-          taxBasisPoints: quote.approvedTaxBasisPoints, amountPaisa: quote.approvedAmountPaisa,
+          taxBasisPoints: quote.approvedTaxBasisPoints, amountPaisa,
           insurancePaisa: quote.approvedInsurancePaisa ?? 0,
-          extrasPaisa: quote.approvedExtrasPaisa ?? 0,
-          taxPaisa: Math.round(quote.approvedAmountPaisa * quote.approvedTaxBasisPoints / 10000), pricingNote: quote.quoteNote };
+          extrasPaisa: (quote.approvedExtrasPaisa ?? 0) + surcharge,
+          taxPaisa: Math.round(amountPaisa * quote.approvedTaxBasisPoints / 10000), pricingNote: quote.quoteNote };
       });
       const subtotalPaisa = lines.reduce((a, l) => a + l.amountPaisa, 0), taxPaisa = lines.reduce((a, l) => a + l.taxPaisa, 0);
       if (subtotalPaisa + taxPaisa > 2147483647) throw new Error("Invoice exceeds supported limit.");
@@ -247,6 +261,7 @@ export async function draftManagedInvoiceAction(_: ManagedState, form: FormData)
         subtotalPaisa, taxPaisa, totalPaisa: subtotalPaisa + taxPaisa, paymentDays: biz ? biz.paymentDays! : rate!.paymentDays,
         taxDetails: { billingFrom: d.from, billingTo: d.to, shipmentSnapshots: shipments.map(s => ({
           awb: s.awb, bookedDate: invoiceLocalDate(s.bookedAt), destination: s.destination,
+          courierSurchargePaisa: getManagedCourierBill(s.billingReview)?.approvedSurchargePaisa ?? 0,
         })) },
         billTo: { name: customer.billingName, address: customer.billingAddress, gstin: customer.gstin, state: customer.billingState, email: customer.billingEmail, phone: customer.phone },
         seller: { name: "AN Logistics", subtitle: "a unit of AN Group" },

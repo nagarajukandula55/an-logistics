@@ -29,6 +29,7 @@ const ADMIN_LINKS = [
   { href: "/users", label: "Team", icon: ShieldCheck },
   { href: "/tenants", label: "Client accounts", icon: Building2 },
   { href: "/billing/invoices", label: "Billing", icon: Receipt },
+  { href: "/billing/managed-courier-bills", label: "Managed courier bills", icon: Receipt },
 ];
 
 const SETTINGS_LINKS = [
