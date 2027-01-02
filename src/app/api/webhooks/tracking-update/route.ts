@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import { dispatchOrderStatusNotifications } from "@/lib/webhooks";
-import { mapDtdcStatus } from "@/lib/courier-providers/dtdc-status";
+import { mapDtdcStatus, shouldApplyDtdcStatus } from "@/lib/courier-providers/dtdc-status";
 
 // DTDC's "Consignment Status Webhook" (Shipsy platform) pushes status
 // updates here. Confirmed against the "Order Status Update Request" SCHEMA
@@ -20,10 +20,8 @@ import { mapDtdcStatus } from "@/lib/courier-providers/dtdc-status";
 // POST /api/webhooks/tracking-update — inbound status push from DTDC.
 // Looked up by AWB (Order.providerRef). Auth is a shared `x-api-key` header
 // DTDC sends ("apiKey would have to be shared separately" per their docs) —
-// not verified here yet since CourierApiConfig has nowhere to store that
-// separate webhook secret today; the only side effect of a forged call is
-// a status transition on an order already tied to a known AWB, which is
-// the same acceptable tradeoff the Shiprocket version of this route made.
+// authenticated with DTDC_WEBHOOK_SECRET. Match only DTDC orders so an AWB
+// reused by another provider cannot advance the wrong shipment.
 export async function POST(req: Request) {
   const configuredSecret = process.env.DTDC_WEBHOOK_SECRET;
   const suppliedSecret = req.headers.get("x-api-key") ?? req.headers.get("x-webhook-secret");
@@ -45,13 +43,18 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: true, ignored: true });
   }
 
-  const order = await prisma.order.findFirst({ where: { providerRef: awb } });
+  const order = await prisma.order.findFirst({
+    where: {
+      providerRef: awb,
+      courierPartner: { apiConfig: { is: { provider: "DTDC", isActive: true } } },
+    },
+  });
   if (!order) {
     // Acknowledge with 200 rather than 404 -- a test/unknown AWB is not a
     // delivery failure on our end, so there's nothing to retry.
     return NextResponse.json({ success: true, ignored: true, message: "No matching order for this AWB" });
   }
-  if (order.status === mapped) {
+  if (!shouldApplyDtdcStatus(order.status, mapped)) {
     return NextResponse.json({ success: true, unchanged: true });
   }
 

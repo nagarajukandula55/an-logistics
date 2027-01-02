@@ -33,8 +33,15 @@ async function requireSession() {
   return { session, isStaff };
 }
 
+async function requireCourierOperator() {
+  const context = await requireSession();
+  if (!context.isStaff) throw new Error("Internal courier access required.");
+  return context;
+}
+
 async function requireCourierCostManager() {
   const context = await requireSession();
+  if (!context.isStaff) throw new Error("Internal access required.");
   if (context.session.user.role === "ADMIN") return context;
   const user = await prisma.user.findUnique({ where: { id: context.session.user.id }, select: { canManageCourierCosts: true } });
   if (!user?.canManageCourierCosts) throw new Error("You do not have permission to manage courier cost cards");
@@ -56,7 +63,7 @@ const createCourierPartnerSchema = z.object({
 });
 
 export async function createCourierPartnerAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  await requireSession();
+  await requireCourierOperator();
 
   const parsed = createCourierPartnerSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
@@ -88,7 +95,7 @@ const updateStatusSchema = z.object({
 });
 
 export async function updateCourierPartnerStatusAction(formData: FormData) {
-  await requireSession();
+  await requireCourierOperator();
 
   const parsed = updateStatusSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
@@ -116,7 +123,7 @@ const createBranchSchema = z.object({
 });
 
 export async function createCourierBranchAction(formData: FormData) {
-  await requireSession();
+  await requireCourierOperator();
 
   const parsed = createBranchSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
@@ -140,7 +147,7 @@ const branchActiveSchema = z.object({
 });
 
 export async function setCourierBranchActiveAction(formData: FormData) {
-  await requireSession();
+  await requireCourierOperator();
   const parsed = branchActiveSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
     throw new Error(parsed.error.issues[0]?.message ?? "Invalid input");
@@ -161,7 +168,7 @@ const createServiceAreaSchema = z.object({
 });
 
 export async function createServiceAreaAction(formData: FormData) {
-  await requireSession();
+  await requireCourierOperator();
 
   const parsed = createServiceAreaSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
@@ -189,7 +196,7 @@ const agreementSchema = z.object({
 });
 
 export async function createOrUpdateAgreementAction(formData: FormData) {
-  await requireSession();
+  await requireCourierOperator();
 
   const parsed = agreementSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
@@ -257,7 +264,8 @@ const apiConfigSchema = z.object({
 export async function createOrUpdateApiConfigAction(
   formData: FormData
 ): Promise<{ error: string } | { error?: undefined }> {
-  await requireSession();
+  const context = await requireCourierOperator();
+  if (context.session.user.role !== "ADMIN") throw new Error("Internal administrator access required to change courier credentials.");
 
   const parsed = apiConfigSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
@@ -346,7 +354,7 @@ export async function assignOrderToCourierAction(formData: FormData) {
 
   const order = await prisma.order.findUnique({ where: { id: orderId } });
   if (!order || (!isStaff && order.tenantId !== session.user.tenantId)) throw new Error("Order not found");
-  if (order.driverId || order.courierPartnerId) throw new Error("Order is already assigned");
+  if (order.status !== OrderStatus.CREATED || order.driverId || order.courierPartnerId) throw new Error("Only an unassigned, created order can be dispatched.");
 
   const branch = await prisma.courierBranch.findUnique({
     where: { id: courierBranchId },
@@ -393,19 +401,24 @@ export async function assignOrderToCourierAction(formData: FormData) {
   // unassigned and make operations fix the rate card first.
   let chargedAmount = order.chargedAmount;
   const chargeableWeight = (order.shipmentDetails as { chargeableWeightKg?: number } | null)?.chargeableWeightKg ?? order.weightKg;
+  const rawShipmentType = (order.shipmentDetails as { shipmentType?: string } | null)?.shipmentType;
+  const shipmentType = rawShipmentType === "DOC" || rawShipmentType === "NON_DOC" ? rawShipmentType : null;
   const signedAgreement = await hasSignedCustomerRateAgreement(order.customerId);
   if (directProposal && !signedAgreement) throw new Error("A current signed rate agreement is required before dispatching this customer's shipment.");
   if (signedAgreement && (!order.pickupPincode || !order.deliveryPincode || !chargeableWeight)) throw new Error("A signed agreement requires both pincodes and a chargeable weight before dispatch.");
   const signedRate = order.pickupPincode && order.deliveryPincode && chargeableWeight
-    ? await getSignedCustomerSellPrice(order.customerId, determineZone(order.pickupPincode, order.deliveryPincode), chargeableWeight)
+    ? await getSignedCustomerSellPrice(order.customerId, determineZone(order.pickupPincode, order.deliveryPincode), chargeableWeight, shipmentType)
     : null;
   if (signedRate?.hasSignedAgreement) {
     if (signedRate.price <= 0) throw new Error("The signed rate card has no matching zone and weight slab for this shipment");
     chargedAmount = signedRate.price;
   } else if (chargedAmount == null && order.pickupPincode && order.deliveryPincode) {
     const zone = determineZone(order.pickupPincode, order.deliveryPincode);
-    const sell = await getSellPrice(order.tenantId, zone, order.weightKg ?? 0, order.customerId, session.user.role, partner.id);
+    const sell = await getSellPrice(order.tenantId, zone, chargeableWeight ?? 0, order.customerId, session.user.role, partner.id, shipmentType);
     chargedAmount = sell?.price ?? null;
+  }
+  if (chargedAmount == null || chargedAmount <= 0) {
+    throw new Error("Set an active customer sell rate for this zone and weight before assigning a courier.");
   }
 
   // Invoice tax must follow the exact price frozen on the dispatched order.
@@ -424,13 +437,14 @@ export async function assignOrderToCourierAction(formData: FormData) {
     }
 
     await tx.order.update({
-      where: { id: orderId },
+      where: { id: orderId, status: OrderStatus.CREATED, driverId: null, courierPartnerId: null },
       data: {
         fulfillmentType: OrderFulfillmentType.COURIER_PARTNER,
         courierPartnerId: partner.id,
         courierBranchId: branch.id,
         selectedProviderCourierId: providerCourierId || null,
         assignmentMethod: OrderAssignmentMethod.MANUAL,
+        bookingState: partner.integrationType === CourierIntegrationType.MANUAL ? "MANUAL_REVIEW" : null,
         platformFeeAmount,
         chargedAmount,
         taxAmount,
@@ -493,9 +507,9 @@ export type ProviderQuoteGroup = {
  * silently vanishing.
  */
 export async function getProviderQuotesForOrder(orderId: string): Promise<ProviderQuoteGroup[]> {
-  const { session } = await requireSession();
+  const { session, isStaff } = await requireSession();
   const order = await prisma.order.findUnique({ where: { id: orderId } });
-  if (!order) throw new Error("Order not found");
+  if (!order || (!isStaff && order.tenantId !== session.user.tenantId)) throw new Error("Order not found");
   if (!order.deliveryPincode) return [];
 
   let branches = await findServiceableBranches(order.deliveryPincode);
@@ -514,13 +528,16 @@ export async function getProviderQuotesForOrder(orderId: string): Promise<Provid
   }
   const weightKg = order.weightKg ?? 0;
   const zone = determineZone(order.pickupPincode ?? "", order.deliveryPincode);
+  const rawShipmentType = (order.shipmentDetails as { shipmentType?: string } | null)?.shipmentType;
+  const shipmentType = rawShipmentType === "DOC" || rawShipmentType === "NON_DOC" ? rawShipmentType : null;
   // One sell-price lookup per order (not per provider/option) — what we'd
   // charge doesn't depend on which courier ends up fulfilling it.
   return Promise.all(
     branches.map(async (branch) => {
       const partner = branch.courierPartner;
-      const agreed = await getSignedCustomerSellPrice(order.customerId, zone, (order.shipmentDetails as { chargeableWeightKg?: number } | null)?.chargeableWeightKg ?? weightKg);
-      const sell = agreed?.hasSignedAgreement ? agreed.price > 0 ? agreed : null : await getSellPrice(order.tenantId, zone, weightKg, order.customerId, session.user.role, partner.id);
+      const chargeableWeight = (order.shipmentDetails as { chargeableWeightKg?: number } | null)?.chargeableWeightKg ?? weightKg;
+      const agreed = await getSignedCustomerSellPrice(order.customerId, zone, chargeableWeight, shipmentType);
+      const sell = agreed?.hasSignedAgreement ? agreed.price > 0 ? agreed : null : await getSellPrice(order.tenantId, zone, chargeableWeight, order.customerId, session.user.role, partner.id, shipmentType);
       const provider = await getCourierProvider(partner);
       const commission = await getEffectiveCommission(partner.id, partner);
 

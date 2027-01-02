@@ -93,7 +93,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ path: s
     if (path[0] === "payment-claim") {
       const input = body as { partnerRef?: unknown };
       const partnerRef = partnerRefSchema.parse(input.partnerRef), d = paymentClaimSchema.parse(body);
-      const instructions = partnerPaymentInstructions();
+      const instructions = await partnerPaymentInstructions();
       if (!instructions || (d.method === "UPI" && !instructions.upiId)) return json({ error: "Payment instructions are unavailable." }, 409);
       const connection = await prisma.bizFlowConnection.findUnique({ where: { partnerRef }, include: { customer: { select: { isActive: true } } } });
       if (connection?.status !== "ACTIVE" || !connection.customerId || !connection.customer?.isActive) return json({ error: "Service is not active." }, 409);
@@ -155,16 +155,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
   }
   if (connection.status === "ACTIVE" && !connection.customer?.isActive)
     return path.length === 1 && path[0] === "overview" ? json({ status: "DISABLED" }) : json({ error: "Forbidden." }, 403);
-  if (path[0] === "invoice-pdf" && path.length === 2) {
-    if (connection.status !== "ACTIVE" || !connection.customerId) return json({ error: "Forbidden." }, 403);
-    const invoice = await prisma.managedInvoice.findFirst({ where: { id: path[1], customerId: connection.customerId, status: { in: ["ISSUED", "PAID"] } },
-      select: { number: true, invoicePdfDriveFileId: true } });
-    if (!invoice?.invoicePdfDriveFileId) return json({ error: "Not found." }, 404);
-    try {
-      const file = await downloadFileFromGoogleDrive(invoice.invoicePdfDriveFileId);
-      return new Response(file.bytes, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${invoice.number}.pdf"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
-    } catch { return json({ error: "Document storage is temporarily unavailable." }, 503); }
-  }
   if (path[0] === "invoice" && path.length === 2) {
     if (connection.status !== "ACTIVE" || !connection.customerId) return json({ error: "Forbidden." }, 403);
     const owned = await prisma.managedInvoice.findFirst({ where: { id: path[1], customerId: connection.customerId }, select: { accountingInvoiceId: true } });
@@ -181,7 +171,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
     try { hydrated = await hydrateInvoiceDriveAssets(taxDetails); }
     catch { return json({ error: "Invoice document storage is temporarily unavailable." }, 503); }
     const details = invoiceDisplayDetails(hydrated, invoice.seller, invoice.taxPaisa, invoice.lines);
-    return json({ ...publicInvoice, hasPdf: Boolean(invoicePdfDriveFileId), invoiceDetails: details ? { ...details, amountInWords: amountInWords(invoice.totalPaisa) } : null, paymentInstructions: null });
+    return json({ ...publicInvoice, hasPdf: false, invoiceDetails: details ? { ...details, amountInWords: amountInWords(invoice.totalPaisa) } : null, paymentInstructions: null });
   }
   if (path[0] === "document" && path.length === 2) {
     if (connection.status !== "ACTIVE" || !connection.customerId) return json({ error: "Forbidden." }, 403);

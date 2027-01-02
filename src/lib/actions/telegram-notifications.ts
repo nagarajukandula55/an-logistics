@@ -1,17 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/auth";
+import { requireTenantSession } from "@/lib/tenant";
 import { TelegramNotificationEvent } from "@prisma/client";
 import { getTelegramConfig } from "@/lib/integration-settings";
 
 async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
-  if (session.user.role !== "ADMIN") {
+  const { session, isStaff } = await requireTenantSession();
+  if (!isStaff || session.user.role !== "ADMIN") {
     throw new Error("Only admins can manage Telegram notification settings");
   }
   return session;

@@ -8,6 +8,7 @@ import { activationSchema, bookingMetaSchema, insurancePremiumPaisa, parseBookin
 import { MLB_ZONES, loadMlbMatrices, mlbPickupZone, mlbQuote } from "@/lib/biz-flow-mlb-pricing";
 import { dtdcVolumetricDivisor } from "@/lib/volumetric-weight";
 import { boxWeights, storedBoxes } from "@/lib/shipment-boxes";
+import { getManagedCourierBill } from "@/lib/managed-courier-bill";
 import { GST_STATES } from "@/lib/gst-state-codes";
 import { validGstin } from "@/lib/invoice-particulars";
 import { preparePortalInvite, deliverPortalInvite } from "@/lib/portal-invites";
@@ -137,7 +138,12 @@ export async function approveBizFlowQuoteAction(_: BizAdminState, form: FormData
       if (!zone) throw new Error("Confirm the pickup zone first.");
       const divisor = dtdcVolumetricDivisor(d.service);
       const kg = boxWeights(storedBoxes(measured), divisor).chargeableKg;
-      const q = mlbQuote(zone, d.service, d.lane, kg, await loadMlbMatrices(tx));
+      const bill = s ? getManagedCourierBill(s.billingReview) : null;
+      const useBilled = form.get("useBilledWeight") === "yes";
+      if (useBilled && (!bill || bill.status !== "APPROVED" || form.get("billedWeightAgreed") !== "yes"))
+        throw new Error("Approve the courier bill and confirm the partner agreed to the billed weight.");
+      const quoteKg = useBilled ? bill!.billedWeightKg : kg;
+      const q = mlbQuote(zone, d.service, d.lane, quoteKg, await loadMlbMatrices(tx));
       const rto = !prepaid && s?.status === "RTO" ? q.amountPaisa : 0;
       if (rto && form.get("rtoAgreed") !== "yes") throw new Error("Confirm the return charge with the partner.");
       const contents = shipmentContentsSchema.safeParse({ packedItems: r.request.packedItems, declaredValuePaisa: r.request.declaredValuePaisa, insuranceRequired: r.request.insuranceRequired });
@@ -146,9 +152,15 @@ export async function approveBizFlowQuoteAction(_: BizAdminState, form: FormData
       if (contents.data.insuranceRequired && form.get("insuranceConfirmed") !== "yes") throw new Error("Confirm insurance arrangements before approving the quote.");
       if (!Number.isSafeInteger(q.amountPaisa) || q.amountPaisa + premium + extras + rto > 2147483647) throw new Error("Quote exceeds supported limit.");
       const approvedAt = new Date();
+      if (useBilled && s && bill) {
+        const review = s.billingReview as Record<string, unknown>;
+        await tx.managedShipment.update({ where: { id: s.id }, data: { billingReview: { ...review, courierBill: {
+          ...bill, quoteApprovedAt: approvedAt.toISOString(), quoteBilledWeightKg: quoteKg,
+        } } as Prisma.InputJsonObject } });
+      }
       await tx.bizFlowRequest.update({ where: { id: r.id }, data: { approvedAmountPaisa: q.amountPaisa + premium + extras + rto, approvedInsurancePaisa: premium, approvedExtrasPaisa: extras + rto, approvedRtoPaisa: rto,
         approvedTaxBasisPoints: c.taxBasisPoints, approvedChargeableKg: kg, approvedDivisor: divisor, quoteApprovedAt: approvedAt,
-        quoteNote: `MLB ${zone} · ${q.service} · ${q.lane} · ${q.source}${rto ? " · RTO at forwarding freight" : ""}${extras ? ` · Additional charge: ${d.extraReason}` : ""}` } });
+        quoteNote: `MLB ${zone} · ${q.service} · ${q.lane} · ${q.source}${useBilled ? ` · Agreed courier weight ${quoteKg} kg` : ""}${rto ? " · RTO at forwarding freight" : ""}${extras ? ` · Additional charge: ${d.extraReason}` : ""}` } });
       await queueManagedEvent(tx, r.request.customerId, `quote:${r.requestId}:${approvedAt.toISOString()}`, "QUOTE");
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     revalidatePath("/biz-flow-partners");

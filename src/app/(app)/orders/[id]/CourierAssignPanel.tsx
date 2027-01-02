@@ -108,7 +108,8 @@ export function CourierAssignPanel({
               <tr className="text-left text-xs text-ink-3">
                 <th className="pb-2 pr-2 font-medium">Option</th>
                 <th className="pb-2 pr-2 font-medium">Zone</th>
-                <th className="pb-2 pr-2 font-medium">Price</th>
+                <th className="pb-2 pr-2 font-medium">Courier cost</th>
+                <th className="pb-2 pr-2 font-medium">Customer rate</th>
                 <th className="pb-2 pr-2 font-medium">Platform fee</th>
                 <th className="pb-2 pr-2 font-medium">ETA</th>
                 <th className="pb-2 font-medium" />
@@ -124,6 +125,7 @@ export function CourierAssignPanel({
                       <Badge tone="info">{active.zone}</Badge>
                     </td>
                     <td className="py-2 pr-2 tabular text-ink">₹{o.price.toFixed(2)}</td>
+                    <td className="py-2 pr-2 tabular text-ink">{o.sellPrice != null ? `₹${o.sellPrice.toFixed(2)}` : "Not set"}</td>
                     <td className="py-2 pr-2 tabular text-ink-2">{o.platformFee != null ? `₹${o.platformFee.toFixed(2)}` : "—"}</td>
                     <td className="py-2 pr-2 tabular text-ink-2">{o.etaDays != null ? `${o.etaDays}d` : "—"}</td>
                     <td className="py-2">
@@ -132,7 +134,7 @@ export function CourierAssignPanel({
                         size="sm"
                         variant="secondary"
                         loading={pending && assigningKey === key}
-                        disabled={pending}
+                        disabled={pending || o.sellPrice == null || o.sellPrice <= 0}
                         onClick={() => handleAssign(active.branchId, o.providerCourierId, key)}
                       >
                         Assign
@@ -146,6 +148,7 @@ export function CourierAssignPanel({
         </div>
       )}
       {assignError && <p className="text-xs text-danger">{assignError}</p>}
+      {active.options.some((option) => option.sellPrice == null || option.sellPrice <= 0) && <p className="text-xs text-warning">Set an active customer sell rate for this zone and weight in Rate cards before assignment.</p>}
     </div>
   );
 }

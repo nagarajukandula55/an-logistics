@@ -1,21 +1,20 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { auth } from "@/auth";
+import { requireTenantSession } from "@/lib/tenant";
 import { InvoiceStatus, OrderStatus, SettlementStatus, TelegramNotificationEvent } from "@prisma/client";
 import { syncInvoiceToAccounting, syncSettlementToAccounting } from "@/lib/accounting-sync";
 import { escapeTelegramHtml, notifyOpsTelegram } from "@/lib/telegram";
 import { parseBillingPeriod, isCompleteFortnight } from "@/lib/billing-period";
+import { getCourierBillingReview } from "@/lib/courier-billing-review";
 
 export type ActionState = { ok: boolean; error?: string };
 
 async function requireAdmin() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
-  if (session.user.role !== "ADMIN") throw new Error("Only admins can manage billing");
+  const { session, isStaff } = await requireTenantSession();
+  if (!isStaff || session.user.role !== "ADMIN") throw new Error("Only internal admins can manage billing");
   return session;
 }
 
@@ -118,7 +117,7 @@ export async function generateCustomerInvoiceAction(_prev: ActionState, formData
   const period = parseBillingPeriod(parsed.data.periodStart || new Date().toISOString(), parsed.data.periodEnd || parsed.data.periodStart || new Date().toISOString());
   if (!period) return { ok: false, error: "Choose a valid start and end date" };
   const { from, to } = period;
-  const customer = await prisma.customer.findUnique({ where: { id: parsed.data.customerId }, select: { tenantId: true, name: true, paymentTermsDays: true, billingCycle: true } });
+  const customer = await prisma.customer.findUnique({ where: { id: parsed.data.customerId }, select: { tenantId: true, name: true, paymentTermsDays: true, billingCycle: true, taxRatePercent: true } });
   if (!customer?.tenantId) return { ok: false, error: "Customer is not attached to a tenant" };
   const signedAgreement = await prisma.agreement.findFirst({ where: { customerId: parsed.data.customerId, status: "SIGNED", sellRateCardId: { not: null }, OR: [{ renewalDate: null }, { renewalDate: { gt: new Date() } }] }, select: { id: true } });
   if ((signedAgreement || customer.billingCycle === "FORTNIGHTLY") && (parsed.data.billingMode !== "FORTNIGHTLY" || !isCompleteFortnight(parsed.data.periodStart, parsed.data.periodEnd))) return { ok: false, error: "Fortnightly commercial accounts must be invoiced for a complete fortnight: 1-15 or 16-month end." };
@@ -126,17 +125,23 @@ export async function generateCustomerInvoiceAction(_prev: ActionState, formData
   if (parsed.data.billingMode === "PER_SHIPMENT" && parsed.data.orderId && invoiced.includes(parsed.data.orderId)) return { ok: false, error: "That shipment has already been invoiced" };
   const orders = parsed.data.billingMode === "PER_SHIPMENT"
     ? await prisma.order.findMany({ where: { id: parsed.data.orderId || "", customerId: parsed.data.customerId, status: OrderStatus.DELIVERED, chargedAmount: { not: null } } })
-    : await prisma.order.findMany({ where: { customerId: parsed.data.customerId, status: OrderStatus.DELIVERED, createdAt: { gte: from, lte: to }, chargedAmount: { not: null }, id: { notIn: invoiced } }, orderBy: { createdAt: "asc" } });
+    : await prisma.order.findMany({ where: { customerId: parsed.data.customerId, status: OrderStatus.DELIVERED, createdAt: { gte: from, lte: to }, id: { notIn: invoiced } }, orderBy: { createdAt: "asc" } });
   if (parsed.data.billingMode === "PER_SHIPMENT" && !parsed.data.orderId) return { ok: false, error: "Select the shipment to invoice" };
   if (!orders.length) return { ok: false, error: "No unbilled delivered orders for this account" };
-  const subtotal = orders.reduce((sum, order) => sum + (order.chargedAmount ?? 0), 0);
-  const taxAmount = orders.reduce((sum, order) => sum + (order.taxAmount ?? 0), 0);
+  const pending = orders.find(order => order.courierPartnerId && getCourierBillingReview(order.shipmentDetails)?.status !== "APPROVED");
+  if (pending) return { ok: false, error: `Review and approve the courier bill for ${pending.trackingCode} before raising this invoice.` };
+  const amountFor = (order: typeof orders[number]) => {
+    const review = getCourierBillingReview(order.shipmentDetails);
+    return review?.status === "APPROVED" && review.approvedCustomerAmount != null ? review.approvedCustomerAmount : order.chargedAmount ?? 0;
+  };
+  const subtotal = orders.reduce((sum, order) => sum + amountFor(order), 0);
+  const taxAmount = orders.reduce((sum, order) => sum + Math.round(amountFor(order) * (customer.taxRatePercent / 100) * 100) / 100, 0);
   const count = await prisma.invoice.count({ where: { customerId: parsed.data.customerId } });
   const issuedAt = new Date();
   const dueAt = new Date(issuedAt);
   dueAt.setDate(dueAt.getDate() + (customer.paymentTermsDays || 0));
   const customerInvoiceNumber = periodInvoiceNumber("CINV", count);
-  await prisma.invoice.create({ data: { invoiceNumber: periodInvoiceNumber("CINV", count), tenantId: customer.tenantId, customerId: parsed.data.customerId, periodStart: parsed.data.billingMode === "PER_SHIPMENT" ? orders[0].createdAt : from, periodEnd: parsed.data.billingMode === "PER_SHIPMENT" ? orders[0].createdAt : to, status: InvoiceStatus.SENT, subtotal, taxAmount, totalAmount: subtotal + taxAmount, issuedAt, dueAt, notes: `AN Logistics B2B invoice · ${parsed.data.billingMode.replace("_", " ").toLowerCase()} billing`, lineItems: { create: orders.map((order) => ({ orderId: order.id, description: `AN Logistics shipment ${order.trackingCode}`, quantity: 1, unitPrice: order.chargedAmount!, amount: order.chargedAmount! })) } } });
+  await prisma.invoice.create({ data: { invoiceNumber: periodInvoiceNumber("CINV", count), tenantId: customer.tenantId, customerId: parsed.data.customerId, periodStart: parsed.data.billingMode === "PER_SHIPMENT" ? orders[0].createdAt : from, periodEnd: parsed.data.billingMode === "PER_SHIPMENT" ? orders[0].createdAt : to, status: InvoiceStatus.SENT, subtotal, taxAmount, totalAmount: subtotal + taxAmount, issuedAt, dueAt, notes: `AN Logistics B2B invoice · ${parsed.data.billingMode.replace("_", " ").toLowerCase()} billing`, lineItems: { create: orders.map((order) => ({ orderId: order.id, description: `AN Logistics shipment ${order.trackingCode}${getCourierBillingReview(order.shipmentDetails)?.status === "APPROVED" ? ` · courier billed ${getCourierBillingReview(order.shipmentDetails)?.billedWeightKg} kg` : ""}`, quantity: 1, unitPrice: amountFor(order), amount: amountFor(order) })) } } });
   await notifyOpsTelegram(TelegramNotificationEvent.AGENT_ALERT, `<b>Customer invoice issued</b>\n${customerInvoiceNumber}\nCustomer: ${escapeTelegramHtml(customer.name)}\nAmount: Rs. ${(subtotal + taxAmount).toFixed(2)}\nStatus: SENT`).catch((error) => console.error("[notifications] customer invoice alert failed:", error));
   revalidatePath("/billing/invoices");
   return { ok: true };

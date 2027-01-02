@@ -6,11 +6,20 @@ import { Card } from "@/components/ui/Card";
 import { Badge, courierPartnerStatusTone, enumLabel } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Plus, BookOpen } from "lucide-react";
+import { Pagination, parsePage } from "@/components/ui/Pagination";
+import { CourierPartnerStatus, Prisma } from "@prisma/client";
 
-export default async function CouriersPage() {
+const PAGE_SIZE = 25;
+export default async function CouriersPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string; status?: string }> }) {
+  const params = await searchParams;
+  const q = params.q?.trim().slice(0, 100);
+  const status = Object.values(CourierPartnerStatus).includes(params.status as CourierPartnerStatus) ? params.status as CourierPartnerStatus : undefined;
+  const where: Prisma.CourierPartnerWhereInput = { ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { contactName: { contains: q, mode: "insensitive" } }] } : {}), ...(status ? { status } : {}) };
+  const total = await prisma.courierPartner.count({ where });
+  const page = Math.min(parsePage(params.page), Math.max(1, Math.ceil(total / PAGE_SIZE)));
   const partners = await prisma.courierPartner.findMany({
-    orderBy: { createdAt: "desc" },
-    include: { branches: true },
+    where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE,
+    include: { _count: { select: { branches: true } } },
   });
 
   return (
@@ -35,11 +44,13 @@ export default async function CouriersPage() {
         }
       />
 
+      <form action="/couriers" className="mb-4 flex flex-wrap items-center gap-2 text-sm"><input name="q" aria-label="Search couriers" defaultValue={q} placeholder="Courier or contact" className="rounded-control border border-border px-3 py-2"/><select name="status" aria-label="Courier status" defaultValue={status ?? ""} className="rounded-control border border-border bg-surface px-3 py-2"><option value="">All statuses</option>{Object.values(CourierPartnerStatus).map(item => <option key={item} value={item}>{enumLabel(item)}</option>)}</select><button className="rounded-control border border-border px-3 py-2 text-accent">Apply filters</button></form>
+
       {partners.length === 0 ? (
         <EmptyState
           kind="empty"
-          title="No courier partners yet"
-          description="Onboard your first courier partner to start routing orders to them."
+          title={q || status ? "No courier partners match" : "No courier partners yet"}
+          description={q || status ? "Try another name or status." : "Onboard your first courier partner to start routing orders to them."}
           action={
             <Link href="/couriers/new">
               <Button size="sm">
@@ -77,7 +88,7 @@ export default async function CouriersPage() {
                     <td className="px-4 py-3 text-ink tabular">
                       {partner.commissionType === "PERCENT" ? `${partner.commissionValue}%` : `₹${partner.commissionValue.toFixed(2)}`}
                     </td>
-                    <td className="px-4 py-3 text-ink-2 tabular">{partner.branches.length}</td>
+                    <td className="px-4 py-3 text-ink-2 tabular">{partner._count.branches}</td>
                     <td className="px-4 py-3">
                       <Badge tone={courierPartnerStatusTone(partner.status)}>{enumLabel(partner.status)}</Badge>
                     </td>
@@ -88,6 +99,7 @@ export default async function CouriersPage() {
           </div>
         </Card>
       )}
+      <div className="mt-4"><Pagination basePath="/couriers" page={page} total={total} pageSize={PAGE_SIZE} params={{ q, status }} /></div>
     </div>
   );
 }

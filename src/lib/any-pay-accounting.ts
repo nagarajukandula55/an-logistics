@@ -38,13 +38,24 @@ export async function getAccountingInvoiceBusiness() {
   if (business.id !== businessId) throw new Error("Accounting API key does not match the configured seller business.");
   return business;
 }
+const reservationSchema = z.object({ businessId: z.string(), gstin: z.string(), invoiceNumber: z.string().min(1),
+  financialYearLabel: z.string(), reservedAt: z.string().datetime() });
+export async function reserveAccountingInvoiceNumber(invoiceId: string, customerGstin: string | null, sellerGstin: string) {
+  const { businessId } = config();
+  const reservation = reservationSchema.parse(await call("/api/external/invoice-number", {
+    source: "an-logistics", requestId: invoiceId, customerGstin: customerGstin?.toUpperCase() || null,
+  }));
+  if (reservation.businessId !== businessId || reservation.gstin.toUpperCase() !== sellerGstin.toUpperCase())
+    throw new Error("Accounting reservation belongs to a different seller.");
+  return reservation;
+}
 const checkout = z.object({ invoiceId: z.string().regex(/^[A-Za-z0-9_-]+$/), invoiceNumber: z.string(),
   grandTotal: z.string(), checkoutUrl: z.string().optional(), status: z.string() });
 const status = z.object({ invoiceId: z.string(), invoiceNumber: z.string(), grandTotal: z.string(), status: z.string(),
   payments: z.array(z.object({ amount: z.string(), reference: z.string().nullable(), method: z.string() })) });
 const fields = (v: unknown) => v && typeof v === "object" ? v as Record<string, unknown> : {};
 
-export async function publishAnyPay(invoice: ManagedInvoice & { lines: ManagedInvoiceLine[] }) {
+export async function publishAnyPay(invoice: ManagedInvoice & { lines: ManagedInvoiceLine[] }, options?: { pendingIssue: boolean }) {
   if (invoice.status !== "ISSUED" || invoice.paymentClaimRef) throw new Error("Only an issued invoice without a payment claim can be linked.");
   const { businessId, origin } = config();
   const business = identity.parse(await call("/api/external/business"));
@@ -56,7 +67,6 @@ export async function publishAnyPay(invoice: ManagedInvoice & { lines: ManagedIn
     throw new Error("Accounting business does not match the invoice seller GSTIN.");
   if (business.state.trim().toLowerCase() !== GST_STATES[String(seller.stateCode ?? "")]?.toLowerCase())
     throw new Error("Accounting business state must match the seller GSTIN state.");
-  if (!business.anyPayConfigured) throw new Error("Configure this business's UPI ID in Accounting → Settings → ANy Pay.");
   if (!invoice.issuedAt || !invoice.dueAt || !billingState || !buyer.name || !buyer.address || invoice.totalPaisa <= 0)
     throw new Error("Invoice dates, buyer billing details and state are required.");
   const result = checkout.parse(await call("/api/external/sales", {
@@ -65,14 +75,15 @@ export async function publishAnyPay(invoice: ManagedInvoice & { lines: ManagedIn
     ...(typeof details.irn === "string" ? { logisticsIrn: details.irn } : {}),
     customer: { name: String(buyer.name), billingAddress: String(buyer.address), state: billingState, ...(buyer.gstin ? { gstin: String(buyer.gstin) } : {}) },
     lines: invoice.lines.map(l => ({ description: `Logistics ${l.bookingRequestId ? "request" : "AWB"} ${l.awb}`, quantity: 1, rate: l.amountPaisa / 100,
-      gstRatePercent: l.taxBasisPoints / 100, hsnCode: String(details.sacCode), priceMode: "EXCLUSIVE" })), checkoutRequested: true,
+      gstRatePercent: l.taxBasisPoints / 100, hsnCode: String(details.sacCode), priceMode: "EXCLUSIVE" })), checkoutRequested: business.anyPayConfigured,
   }));
-  if (result.invoiceNumber !== invoice.number || paise(result.grandTotal) !== invoice.totalPaisa || !result.checkoutUrl)
+  if (result.invoiceNumber !== invoice.number || paise(result.grandTotal) !== invoice.totalPaisa)
     throw new Error("Accounting invoice does not match the logistics invoice.");
-  if (!validCheckoutUrl(result.checkoutUrl, origin, result.invoiceId)) throw new Error("Invalid ANy Pay checkout link.");
-  const linked = await prisma.managedInvoice.updateMany({ where: { id: invoice.id, status: "ISSUED", paymentClaimRef: null,
+  if (result.checkoutUrl && !validCheckoutUrl(result.checkoutUrl, origin, result.invoiceId)) throw new Error("Invalid ANy Pay checkout link.");
+  const linked = await prisma.managedInvoice.updateMany({ where: { id: invoice.id, status: options?.pendingIssue ? "REVIEW" : "ISSUED",
+    ...(options?.pendingIssue ? { accountingSyncStarted: true } : {}), paymentClaimRef: null,
     OR: [{ accountingInvoiceId: null }, { accountingInvoiceId: result.invoiceId }] },
-    data: { accountingInvoiceId: result.invoiceId, accountingCheckoutUrl: result.checkoutUrl } });
+    data: { accountingInvoiceId: result.invoiceId, accountingCheckoutUrl: result.checkoutUrl ?? null } });
   if (!linked.count) throw new Error("Invoice changed while linking. Reconcile with Accounting.");
 }
 
@@ -95,4 +106,19 @@ export async function syncAnyPay(invoiceId: string) {
       data: { status: "PAID", paidAt: new Date(), paymentRef: result.payments.map(p => p.reference || "Accounting verified").join(", ") } });
     if (changed.count) await queueManagedEvent(tx, invoice.customerId, `payment:${invoice.id}`, "PAYMENT");
   });
+}
+
+// A delayed retry must only recover an existing invoice. It must never create
+// a newly backdated Accounting invoice after the prepared date has passed.
+export async function recoverPendingAccountingLink(invoice: ManagedInvoice) {
+  const { businessId } = config();
+  const business = identity.parse(await call("/api/external/business"));
+  if (business.id !== businessId || !business.gstin || business.gstin.toUpperCase() !== String(fields(invoice.seller).gstin ?? "").toUpperCase())
+    throw new Error("Accounting seller mismatch.");
+  const existing = status.parse(await call(`/api/external/sales/status?externalOrderId=${encodeURIComponent(`an-logistics:${invoice.number}`)}`));
+  if (existing.invoiceNumber !== invoice.number || paise(existing.grandTotal) !== invoice.totalPaisa || !["SENT", "OVERDUE", "PAID"].includes(existing.status))
+    throw new Error("The existing Accounting invoice needs reconciliation.");
+  const linked = await prisma.managedInvoice.updateMany({ where: { id: invoice.id, status: "REVIEW", accountingSyncStarted: true,
+    OR: [{ accountingInvoiceId: null }, { accountingInvoiceId: existing.invoiceId }] }, data: { accountingInvoiceId: existing.invoiceId } });
+  if (!linked.count) throw new Error("Invoice changed during reconciliation.");
 }

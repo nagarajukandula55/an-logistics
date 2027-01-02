@@ -152,12 +152,19 @@ export async function prepareAgreementAction(_: OnboardingState, fd: FormData): 
     catch {
         return { ok: false, error: "Rate card must be valid JSON." };
     }
-    const slabs = z.array(z.object({ zone: z.enum(["LOCAL", "REGIONAL", "NATIONAL"]), minWeightKg: z.number().min(0), maxWeightKg: z.number().positive(), price: z.number().nonnegative() }).refine(s => s.maxWeightKg > s.minWeightKg)).min(1).max(300).safeParse(raw);
+    const slabs = z.array(z.object({ zone: z.enum(["LOCAL", "REGIONAL", "NATIONAL"]), shipmentType: z.enum(["DOC", "NON_DOC"]), minWeightKg: z.number().min(0), maxWeightKg: z.number().positive(), price: z.number().positive() }).refine(s => s.maxWeightKg > s.minWeightKg)).min(1).max(300).safeParse(raw);
     if (!slabs.success)
-        return { ok: false, error: "Each slab needs zone, minWeightKg, maxWeightKg and price; maximum weight must exceed minimum." };
+        return { ok: false, error: "Each slab needs shipment type, zone, weight band, and a positive customer rate." };
     const rows = slabs.data;
-    if (rows.some((s, i) => rows.some((o, j) => j > i && s.zone === o.zone && s.minWeightKg < o.maxWeightKg && o.minWeightKg < s.maxWeightKg)))
+    if (rows.some((s, i) => rows.some((o, j) => j > i && s.zone === o.zone && s.shipmentType === o.shipmentType && s.minWeightKg < o.maxWeightKg && o.minWeightKg < s.maxWeightKg)))
         return { ok: false, error: "Weight bands must not overlap within a zone." };
+    const requiredTypes = a.requirements?.includes("Shipment type: Mixed shipments") ? ["DOC", "NON_DOC"] : a.requirements?.includes("Shipment type: Documents") ? ["DOC"] : ["NON_DOC"];
+    const missing = requiredTypes.flatMap(type => ["LOCAL", "REGIONAL", "NATIONAL"].filter(zone => !rows.some(row => row.shipmentType === type && row.zone === zone && row.minWeightKg === 0)).map(zone => `${type} ${zone}`));
+    if (missing.length) return { ok: false, error: `Add a rate band starting at 0 kg for every agreed type and zone: ${missing.join(", ")}.` };
+    for (const type of requiredTypes) for (const zone of ["LOCAL", "REGIONAL", "NATIONAL"]) {
+        const bands = rows.filter(row => row.shipmentType === type && row.zone === zone).sort((left, right) => left.minWeightKg - right.minWeightKg);
+        if (bands.some((band, index) => index > 0 && band.minWeightKg > bands[index - 1].maxWeightKg)) return { ok: false, error: `${type} ${zone} has a gap between agreed weight bands.` };
+    }
     await prisma.$transaction(async (tx) => {
         const card = await tx.sellRateCard.create({ data: { name: p.data.title, customerId: a.customerId!, tenantId: a.customer!.tenantId, effectiveFrom: new Date(p.data.effectiveFrom), isActive: false, slabs: { create: rows } } });
         await tx.agreement.create({ data: { customerId: a.customerId!, kind: a.accountType === "individual" ? "B2C" : "B2B", templateVersion: template.name + " / " + template.version, title: p.data.title, termsSnapshot: p.data.terms, rateSnapshot: rows, legalReviewedAt: new Date(), sellRateCardId: card.id, signerName: a.name, signerEmail: a.email } });
@@ -183,6 +190,12 @@ export async function activatePartnerAction(_: OnboardingState, fd: FormData): P
                 throw new Error("Application cannot be activated.");
             if (!a.customer.agreements.some(g => g.status === "SIGNED" && g.sellRateCardId && (!g.renewalDate || g.renewalDate > new Date())))
                 throw new Error("A signed rate-card agreement is required.");
+            const signed = a.customer.agreements.find(g => g.status === "SIGNED" && g.sellRateCardId && (!g.renewalDate || g.renewalDate > new Date()))!;
+            const card = await tx.sellRateCard.findUnique({ where: { id: signed.sellRateCardId! }, include: { slabs: { where: { isActive: true } } } });
+            if (!card?.isActive || card.effectiveFrom > new Date() || !card.slabs.length) throw new Error("The signed customer rate card must be active and effective before activation.");
+            const requiredTypes = a.requirements?.includes("Shipment type: Mixed shipments") ? ["DOC", "NON_DOC"] : a.requirements?.includes("Shipment type: Documents") ? ["DOC"] : ["NON_DOC"];
+            const missingRates = requiredTypes.flatMap(type => ["LOCAL", "REGIONAL", "NATIONAL"].filter(zone => !card.slabs.some(s => s.zone === zone && (s.shipmentType === type || s.shipmentType === null) && s.minWeightKg === 0 && s.price > 0)).map(zone => `${type} ${zone}`));
+            if (missingRates.length) throw new Error(`Complete signed customer rates before activation: ${missingRates.join(", ")}.`);
             if (await tx.courierPartner.count({ where: { id: { in: courierIds }, status: "ACTIVE" } }) !== new Set(courierIds).size)
                 throw new Error("Choose active couriers only.");
             if (await tx.user.findUnique({ where: { email: a.email } }))

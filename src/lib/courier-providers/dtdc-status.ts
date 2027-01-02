@@ -43,3 +43,17 @@ export function mapDtdcStatus(raw: string | null | undefined): OrderStatus | nul
   const normalized = raw.toLowerCase().trim().replace(/_/g, " ").replace(/\s+/g, " ");
   return NORMALIZED_STATUS_MAP[normalized] ?? null;
 }
+
+const PROGRESS: Partial<Record<OrderStatus, number>> = {
+  [OrderStatus.CREATED]: 0,
+  [OrderStatus.ASSIGNED]: 1,
+  [OrderStatus.PICKED_UP]: 2,
+  [OrderStatus.IN_TRANSIT]: 3,
+  [OrderStatus.OUT_FOR_DELIVERY]: 4,
+};
+
+export function shouldApplyDtdcStatus(current: OrderStatus, next: OrderStatus): boolean {
+  if (current === next || current === OrderStatus.DELIVERED || current === OrderStatus.CANCELLED || current === OrderStatus.FAILED) return false;
+  if (next === OrderStatus.DELIVERED || next === OrderStatus.CANCELLED || next === OrderStatus.FAILED) return true;
+  return (PROGRESS[next] ?? -1) > (PROGRESS[current] ?? -1);
+}

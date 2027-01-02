@@ -38,6 +38,7 @@ export function UserRow({
   const [copied, setCopied] = useState(false);
   const [rowError, setRowError] = useState<string | null>(null);
   const [assigning, setAssigning] = useState(false);
+  const [confirmingDeactivate, setConfirmingDeactivate] = useState(false);
   const [selectedCourierIds, setSelectedCourierIds] = useState<string[]>(assignedCourierIds);
 
   return (
@@ -79,17 +80,20 @@ export function UserRow({
                 disabled={user.id === currentUserId}
                 title={user.id === currentUserId ? "You cannot deactivate your own account" : undefined}
                 onClick={() => {
-                  if (user.isActive && !confirm(`Deactivate ${user.name}? They will not be able to sign in.`)) return;
+                  if (user.isActive && !confirmingDeactivate) { setConfirmingDeactivate(true); return; }
                   setRowError(null);
+                  setConfirmingDeactivate(false);
                   startTransition(async () => {
                     const result = await toggleUserActiveAction(user.id);
                     if (!result.ok) setRowError(result.error ?? "Could not update user");
                   });
                 }}
               >
-                {user.isActive ? "Deactivate" : "Reactivate"}
+                {confirmingDeactivate ? "Confirm deactivation" : user.isActive ? "Deactivate" : "Reactivate"}
               </Button>
+              {confirmingDeactivate && <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmingDeactivate(false)}>Cancel</Button>}
             </div>
+            {confirmingDeactivate && <p className="text-xs text-danger">{user.name} will not be able to sign in.</p>}
             {rowError && <p className="text-xs text-danger">{rowError}</p>}
           </div>
         </td>

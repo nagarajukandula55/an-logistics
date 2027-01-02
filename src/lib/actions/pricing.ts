@@ -12,6 +12,7 @@ import { requireTenantSession } from "@/lib/tenant";
 
 const sellRateCardSlabSchema = z.object({
   zone: z.string().min(1),
+  shipmentType: z.enum(["DOC", "NON_DOC"]).nullable().optional(),
   minWeightKg: z.coerce.number().nonnegative(),
   maxWeightKg: z.coerce.number().positive(),
   price: z.coerce.number().nonnegative(),
@@ -30,7 +31,7 @@ const createSellRateCardSchema = z.object({
 
 export async function createSellRateCardAction(formData: FormData) {
   const context = await requireTenantSession();
-  if (context.session.user.role !== "ADMIN") throw new Error("Only administrators can manage pricing");
+  if (!context.isStaff || context.session.user.role !== "ADMIN") throw new Error("Only internal administrators can manage pricing");
 
   let slabs: unknown;
   try {
@@ -110,6 +111,7 @@ export async function createSellRateCardAction(formData: FormData) {
         slabs: {
           create: data.slabs.map((s) => ({
             zone: s.zone,
+            shipmentType: s.shipmentType ?? null,
             minWeightKg: s.minWeightKg,
             maxWeightKg: s.maxWeightKg,
             price: s.price,
@@ -128,7 +130,7 @@ const updateSellRateCardSchema = createSellRateCardSchema.extend({
 
 export async function updateSellRateCardAction(formData: FormData) {
   const context = await requireTenantSession();
-  if (context.session.user.role !== "ADMIN") throw new Error("Only administrators can manage pricing");
+  if (!context.isStaff || context.session.user.role !== "ADMIN") throw new Error("Only internal administrators can manage pricing");
 
   let slabs: unknown;
   try {
@@ -166,7 +168,7 @@ export async function updateSellRateCardAction(formData: FormData) {
         minMarginPercent: data.minMarginPercent ?? null,
         slabs: {
           deleteMany: {},
-          create: data.slabs.map((s) => ({ zone: s.zone, minWeightKg: s.minWeightKg, maxWeightKg: s.maxWeightKg, price: s.price })),
+          create: data.slabs.map((s) => ({ zone: s.zone, shipmentType: s.shipmentType ?? null, minWeightKg: s.minWeightKg, maxWeightKg: s.maxWeightKg, price: s.price })),
         },
       },
     });
@@ -176,7 +178,7 @@ export async function updateSellRateCardAction(formData: FormData) {
 
 export async function finalizeSellRateCardAction(cardId: string) {
   const context = await requireTenantSession();
-  if (context.session.user.role !== "ADMIN") throw new Error("Only administrators can finalize pricing");
+  if (!context.isStaff || context.session.user.role !== "ADMIN") throw new Error("Only internal administrators can finalize pricing");
   const card = await prisma.sellRateCard.findUnique({ where: { id: cardId }, include: { slabs: { where: { isActive: true } } } });
   if (!card) throw new Error("Rate card not found");
   if (card.isFinalized) return;

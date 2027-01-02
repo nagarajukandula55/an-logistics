@@ -6,6 +6,8 @@ import { Card, CardBody } from "@/components/ui/Card";
 import { Badge, orderStatusTone, enumLabel } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { format } from "date-fns";
+import { OrderStatus, type Prisma } from "@prisma/client";
+import { Pagination, parsePage } from "@/components/ui/Pagination";
 
 function bookingStateLabel(state: string | null) {
   if (state === "CONFIRMED") return "Courier booking confirmed";
@@ -15,14 +17,24 @@ function bookingStateLabel(state: string | null) {
   return "Booking request received";
 }
 
-export default async function PortalOrdersPage() {
-  const { customerId } = await requireCustomerSession();
+const PAGE_SIZE = 20;
 
-  const [orders, customer] = await Promise.all([prisma.order.findMany({
-    where: { customerId },
-    orderBy: { createdAt: "desc" },
-    take: 50,
-  }), prisma.customer.findUnique({ where: { id: customerId }, select: { logisticsId: true, accountType: true, resellerMarginType: true, resellerMarginValue: true, managedOperations: true } })]);
+export default async function PortalOrdersPage({ searchParams }: { searchParams: Promise<{ page?: string; status?: string; q?: string }> }) {
+  const { customerId } = await requireCustomerSession();
+  const params = await searchParams;
+  const status = Object.values(OrderStatus).includes(params.status as OrderStatus) ? params.status as OrderStatus : undefined;
+  const q = params.q?.trim().slice(0, 100);
+  const where: Prisma.OrderWhereInput = { customerId, ...(status ? { status } : {}), ...(q ? { OR: [{ trackingCode: { contains: q, mode: "insensitive" } }, { providerRef: { contains: q, mode: "insensitive" } }] } : {}) };
+
+  const [orderCount, customer] = await Promise.all([prisma.order.count({ where }), prisma.customer.findUnique({ where: { id: customerId }, select: { logisticsId: true, accountType: true, resellerMarginType: true, resellerMarginValue: true, managedOperations: true } })]);
+  const pageCount = Math.max(1, Math.ceil(orderCount / PAGE_SIZE));
+  const currentPage = Math.min(parsePage(params.page), pageCount);
+  const orders = await prisma.order.findMany({
+    where,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: (currentPage - 1) * PAGE_SIZE,
+    take: PAGE_SIZE,
+  });
 
   return (
     <div className="flex flex-col gap-6">
@@ -37,9 +49,10 @@ export default async function PortalOrdersPage() {
         }
       />
       {customer && <p className="text-sm">Logistics ID · <strong>{customer.logisticsId}</strong></p>}
+      <form action="/portal" className="flex flex-wrap items-center gap-2 text-sm"><input name="q" aria-label="Search shipments" defaultValue={q} placeholder="Tracking code or courier docket" className="min-w-56 rounded-control border border-border px-3 py-2"/><select name="status" aria-label="Shipment status" defaultValue={status ?? ""} className="rounded-control border border-border bg-surface px-3 py-2"><option value="">All statuses</option>{Object.values(OrderStatus).map(item => <option key={item} value={item}>{enumLabel(item)}</option>)}</select><button className="rounded-control border border-border px-3 py-2 text-accent">Apply filters</button></form>
 
-      {orders.length === 0 ? (
-        <EmptyState kind="empty" title="No shipments yet" description="Book your first shipment to see it here." />
+      {orderCount === 0 ? (
+        <EmptyState kind="empty" title={q || status ? "No shipments match" : "No shipments yet"} description={q || status ? "Try another tracking code or status." : customer?.managedOperations ? "Open managed shipments to see your requests and courier updates." : "Book your first shipment to see it here."} />
       ) : (
         <Card>
           <CardBody className="p-0">
@@ -67,6 +80,7 @@ export default async function PortalOrdersPage() {
           </CardBody>
         </Card>
       )}
+      <Pagination basePath="/portal" page={currentPage} total={orderCount} pageSize={PAGE_SIZE} params={{ q, status }} />
     </div>
   );
 }

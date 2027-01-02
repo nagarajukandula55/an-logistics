@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { requireOnboardingAdmin } from "@/lib/onboarding";
+import { getManagedCourierBill } from "@/lib/managed-courier-bill";
+import { requireOnboardingAdminPage } from "@/lib/onboarding";
 import { prisma } from "@/lib/prisma";
 import { BizFlowAdminForm } from "@/components/BizFlowAdminForm";
 import { activationSchema } from "@/lib/biz-flow-integration";
@@ -8,10 +9,22 @@ import { BizFlowPricingControls } from "@/components/BizFlowPricingControls";
 import { BizFlowPartnerDirectory } from "@/components/BizFlowPartnerDirectory";
 import { storedBoxes } from "@/lib/shipment-boxes";
 import { isInstantRequest } from "@/lib/managed-billing-mode";
-export default async function BizFlowPartners({ searchParams }: { searchParams: Promise<{ search?: string; cursor?: string; partner?: string }> }) {
-  await requireOnboardingAdmin();
+import { Pagination, parsePage } from "@/components/ui/Pagination";
+import type { Prisma } from "@prisma/client";
+
+const PAGE_SIZE = 10;
+export default async function BizFlowPartners({ searchParams }: { searchParams: Promise<{ search?: string; cursor?: string; partner?: string; q?: string; status?: string; page?: string }> }) {
+  await requireOnboardingAdminPage();
   const query = await searchParams;
-  const [connections, matrices] = await Promise.all([prisma.bizFlowConnection.findMany({ orderBy: { updatedAt: "desc" }, include: {
+  const q = query.q?.trim().slice(0, 100);
+  const status = ["PENDING", "ACTIVE", "DISABLED"].includes(query.status ?? "") ? query.status : undefined;
+  const where: Prisma.BizFlowConnectionWhereInput = {
+    ...(status ? { status: status as "PENDING" | "ACTIVE" | "DISABLED" } : {}),
+    ...(q ? { OR: [{ businessName: { contains: q, mode: "insensitive" } }, { partnerRef: { contains: q, mode: "insensitive" } }, { contactEmail: { contains: q, mode: "insensitive" } }] } : {}),
+  };
+  const total = await prisma.bizFlowConnection.count({ where });
+  const page = Math.min(parsePage(query.page), Math.max(1, Math.ceil(total / PAGE_SIZE)));
+  const [connections, matrices] = await Promise.all([prisma.bizFlowConnection.findMany({ where, skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE, orderBy: [{ updatedAt: "desc" }, { partnerRef: "asc" }], include: {
     customer: { include: { locations: true } },
     requests: { include: { request: { include: { location: true, prepaymentLine: true, shipment: { include: { invoiceLine: true } } } } } },
   } }), loadMlbMatrices(prisma)]);
@@ -19,6 +32,7 @@ export default async function BizFlowPartners({ searchParams }: { searchParams: 
     <p className="text-sm text-ink-2">Review service requests and agree pricing before activation.</p></header>
     <Link href="/client-operations" className="text-accent underline">Managed clients</Link>
     <BizFlowPartnerDirectory {...query}/>
+    <form action="/biz-flow-partners" className="flex flex-wrap gap-2"><input name="q" aria-label="Search partner" defaultValue={q} placeholder="Business, partner ID, or email" className="rounded-control border border-border px-3 py-2 text-sm"/><select name="status" aria-label="Partner status" defaultValue={status ?? ""} className="rounded-control border border-border px-3 py-2 text-sm"><option value="">All statuses</option><option value="PENDING">Pending</option><option value="ACTIVE">Active</option><option value="DISABLED">Disabled</option></select><button className="rounded-control border border-border px-3 py-2 text-sm text-accent">Filter</button></form>
     {!connections.length && <p>No partner requests yet.</p>}
     {connections.map(c => {
       const locations = activationSchema.safeParse({ ...c, gstin: c.gstin ?? "", locations: c.status === "ACTIVE" || c.status === "DISABLED" ? c.customer?.locations ?? c.locations : c.locations });
@@ -33,7 +47,9 @@ export default async function BizFlowPartners({ searchParams }: { searchParams: 
         try { boxes = storedBoxes(s); } catch { return []; }
         const snapshot = s.pickupSnapshot as { pincode?: string; state?: string | null } | null;
         const zone = mlbPickupZone(snapshot?.pincode ?? r.request.location.pincode, c.mlbZoneOverrides, snapshot?.state ?? r.request.location.state).zone;
+        const bill = !prepaid && r.request.shipment ? getManagedCourierBill(r.request.shipment.billingReview) : null;
         return [{ id: r.requestId, awb: prepaid ? `REQ-${r.requestId}` : r.request.shipment!.awb, zone, boxes,
+          billedWeight: bill?.status === "APPROVED" ? bill.billedWeightKg : undefined,
           rto: !prepaid && s.status === "RTO", approved: !!r.quoteApprovedAt && r.approvedInsurancePaisa != null && r.approvedDivisor != null &&
             (s.status === "RTO" ? !!r.approvedRtoPaisa : !r.approvedRtoPaisa),
           insurancePaisa: r.request.restrictedGoodsClear ? r.request.insurancePremiumPaisa : null, insuranceRequired: r.request.insuranceRequired }];
@@ -48,5 +64,6 @@ export default async function BizFlowPartners({ searchParams }: { searchParams: 
         {c.status === "ACTIVE" && <BizFlowPricingControls partnerRef={c.partnerRef} locations={pricing.pickups} cards={pricing.cards} requests={quotes} legacyRequests={legacyRequests} tax={c.taxBasisPoints} days={c.paymentDays}/>}
       </section>;
     })}
+    <Pagination basePath="/biz-flow-partners" page={page} total={total} pageSize={PAGE_SIZE} params={{ q, status }}/>
   </div>;
 }

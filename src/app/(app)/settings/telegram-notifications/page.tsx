@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { auth } from "@/auth";
+import { requireOnboardingAdminPage } from "@/lib/onboarding";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card, CardBody } from "@/components/ui/Card";
@@ -26,9 +25,7 @@ const EVENT_DESCRIPTIONS: Record<TelegramNotificationEvent, string> = {
 };
 
 export default async function TelegramNotificationsSettingsPage() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
-  if (session.user.role !== "ADMIN") redirect("/orders");
+  await requireOnboardingAdminPage();
 
   const channels = await prisma.telegramNotificationChannel.findMany();
   const channelByEvent = new Map(channels.map((c) => [c.event, c]));

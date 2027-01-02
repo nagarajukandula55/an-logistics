@@ -12,6 +12,7 @@ import { StatusControls } from "./StatusControls";
 import { PodPanel } from "./PodPanel";
 import { requireTenantSession } from "@/lib/tenant";
 import { ManualBookingPanel } from "./ManualBookingPanel";
+import { CourierDocumentUpload } from "./CourierDocumentUpload";
 
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -33,6 +34,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   });
 
   if (!order) notFound();
+
+  const walletDebit = await prisma.walletTransaction.findFirst({ where: { orderId: order.id, type: "DEBIT" }, select: { id: true } });
+  const cancellationBlocked = Boolean(order.courierPartnerId || order.providerRef || order.bookingState || (order.walletDebitAmount ?? 0) > 0 || walletDebit);
 
   // Fleet offered for dispatch belongs to the order's own tenant, not
   // necessarily the acting staff user's tenant.
@@ -59,7 +63,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
         actions={<Badge tone={orderStatusTone(order.status)}>{orderStatusLabel(order.status)}</Badge>}
       />
 
-      {order.shipmentDetails && <section className="bg-surface border border-border rounded-xl p-5 mb-6"><h2 className="h-section">Pickup and package details</h2><p className="text-sm my-2">Courier booking: {order.bookingState} · Docket: {order.providerRef || "Not issued"}</p><dl className="grid sm:grid-cols-3 gap-3 text-sm">{Object.entries(order.shipmentDetails as Record<string,unknown>).map(([key,value])=><div key={key}><dt className="text-ink-2">{key.replace(/([A-Z])/g," $1")}</dt><dd>{String(value)}</dd></div>)}</dl></section>}
+      {order.shipmentDetails && <section className="bg-surface border border-border rounded-xl p-5 mb-6"><h2 className="h-section">Pickup and package details</h2><p className="text-sm my-2">Courier booking: {order.bookingState} · Docket: {order.providerRef || "Not issued"}</p><dl className="grid sm:grid-cols-3 gap-3 text-sm">{Object.entries(order.shipmentDetails as Record<string,unknown>).filter(([, value]) => value != null && typeof value !== "object").map(([key,value])=><div key={key}><dt className="text-ink-2">{key.replace(/([A-Z])/g," $1")}</dt><dd>{String(value)}</dd></div>)}</dl></section>}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 flex flex-col gap-6">
           <Card>
@@ -173,7 +177,8 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                       <p className="text-ink tabular">₹{order.platformFeeAmount.toFixed(2)}</p>
                     </div>
                   )}
-                  {(order.bookingState === "MANUAL_REVIEW" || order.bookingState === "RECONCILIATION_REQUIRED") && <ManualBookingPanel orderId={order.id} currentState={order.bookingState} />}
+                  {(order.bookingState === "MANUAL_REVIEW" || order.bookingState === "RECONCILIATION_REQUIRED" || (order.bookingState === null && order.courierPartner.integrationType === "MANUAL")) && <ManualBookingPanel orderId={order.id} currentState={order.bookingState} />}
+                  {order.bookingState === "CONFIRMED" && isStaff && <CourierDocumentUpload orderId={order.id} />}
                 </div>
               ) : needsDispatch ? (
                 <div className="flex flex-col gap-6">
@@ -192,13 +197,15 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
             </CardBody>
           </Card>
 
-          {(order.driver || order.courierPartner) && !showPod && order.status !== OrderStatus.DELIVERED && order.status !== OrderStatus.FAILED && order.status !== OrderStatus.CANCELLED && (
+          {(order.status === OrderStatus.CREATED || order.driver || order.courierPartner) && !showPod && order.status !== OrderStatus.DELIVERED && order.status !== OrderStatus.FAILED && order.status !== OrderStatus.CANCELLED && (
             <Card>
               <CardHeader>
                 <h2 className="h-section">Advance status</h2>
               </CardHeader>
               <CardBody>
-                <StatusControls orderId={order.id} currentStatus={order.status} />
+                {order.courierPartnerId && order.status === OrderStatus.ASSIGNED && order.bookingState !== "CONFIRMED"
+                  ? <p className="text-sm text-ink-2">Confirm the courier booking and docket before marking pickup.</p>
+                  : <StatusControls orderId={order.id} currentStatus={order.status} cancellationBlocked={cancellationBlocked} />}
               </CardBody>
             </Card>
           )}

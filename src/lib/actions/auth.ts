@@ -2,21 +2,28 @@
 
 import { AuthError } from "next-auth";
 import { signIn } from "@/auth";
+import { prisma } from "@/lib/prisma";
 
 export type LoginState = { error?: string };
 
 export async function loginAction(_prev: LoginState, formData: FormData): Promise<LoginState> {
   const username = String(formData.get("username") ?? "");
   const password = String(formData.get("password") ?? "");
+  const loginId = username.trim().toUpperCase();
+  const byLogisticsId = /^ANL\d{4,8}$/.test(loginId);
+  const account = await prisma.user.findUnique({
+    where: byLogisticsId ? { portalLoginId: loginId } : { email: username },
+    select: { role: true, mustChangePassword: true },
+  });
+  const redirectTo = account?.mustChangePassword
+    ? "/change-password"
+    : account?.role === "CUSTOMER" ? "/portal" : "/dashboard";
 
   try {
     await signIn("credentials", {
       username,
       password,
-      // /post-login reads the fresh session and forwards staff to /orders,
-      // customers to /portal — one shared login page/form for both, since
-      // the role isn't known until after authorize() runs.
-      redirectTo: "/post-login",
+      redirectTo,
     });
     return {};
   } catch (err) {

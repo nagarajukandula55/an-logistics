@@ -14,8 +14,8 @@ function headerIndex(headers: string[], names: string[]): number {
 }
 
 export async function uploadTatWorkbookAction(formData: FormData) {
-  const { session } = await requireTenantSession();
-  if (session.user.role !== "ADMIN") throw new Error("Only administrators can upload TAT workbooks");
+  const { session, isStaff } = await requireTenantSession();
+  if (!isStaff || session.user.role !== "ADMIN") throw new Error("Only internal administrators can upload TAT workbooks");
   const parsed = uploadSchema.safeParse({ name: formData.get("name"), effectiveFrom: formData.get("effectiveFrom") });
   if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Enter the TAT schedule details");
   const file = formData.get("file");

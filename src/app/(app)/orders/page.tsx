@@ -70,13 +70,10 @@ export default async function OrdersPage({
         eyebrow="Operations"
         title="Orders"
         description="All shipments, from intake through delivery."
-        actions={
-          <Link href="/orders/new">
-            <Button>
-              <Plus className="size-4" /> New order
-            </Button>
-          </Link>
-        }
+        actions={<div className="flex flex-wrap gap-2">
+          {isStaff && <Link href="/orders/tracking-import"><Button variant="secondary">Import courier tracking</Button></Link>}
+          <Link href="/orders/new"><Button><Plus className="size-4" /> New order</Button></Link>
+        </div>}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">

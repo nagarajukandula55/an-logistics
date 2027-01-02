@@ -2,13 +2,21 @@ import { requireCustomerSession } from "@/lib/customer-session";
 import { prisma } from "@/lib/prisma";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card, CardBody } from "@/components/ui/Card";
+import { Pagination, parsePage } from "@/components/ui/Pagination";
+import { WalletTransactionType, type Prisma } from "@prisma/client";
 
-export default async function PortalWalletPage() {
+const PAGE_SIZE = 25;
+export default async function PortalWalletPage({ searchParams }: { searchParams: Promise<{ page?: string; type?: string }> }) {
   const { customerId } = await requireCustomerSession();
+  const params = await searchParams;
+  const type = Object.values(WalletTransactionType).includes(params.type as WalletTransactionType) ? params.type as WalletTransactionType : undefined;
   const wallet = await prisma.wallet.findUnique({
     where: { customerId },
-    include: { transactions: { orderBy: { createdAt: "desc" }, take: 50 } },
   });
+  const where: Prisma.WalletTransactionWhereInput = { walletId: wallet?.id ?? "", ...(type ? { type } : {}) };
+  const total = wallet ? await prisma.walletTransaction.count({ where }) : 0;
+  const page = Math.min(parsePage(params.page), Math.max(1, Math.ceil(total / PAGE_SIZE)));
+  const transactions = wallet ? await prisma.walletTransaction.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * PAGE_SIZE, take: PAGE_SIZE }) : [];
   const customer = await prisma.customer.findUnique({ where: { id: customerId }, select: { accountType: true, taxRatePercent: true } });
 
   return (
@@ -26,9 +34,11 @@ export default async function PortalWalletPage() {
       <Card>
         <CardBody className="p-0">
           <h2 className="p-4 font-medium">Wallet activity</h2>
-          {!wallet?.transactions.length ? <p className="p-4 text-sm text-ink-2">No wallet transactions yet.</p> : <ul className="divide-y divide-border">{wallet.transactions.map((tx) => <li key={tx.id} className="p-4 flex items-center justify-between gap-4"><div><p className="text-sm">{tx.note || (tx.type === "CREDIT" ? "Wallet credit" : "Shipment purchase")}</p><p className="text-xs text-ink-3">{tx.createdAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</p></div><span className={`tabular font-medium ${tx.type === "CREDIT" ? "text-success" : "text-ink"}`}>{tx.type === "CREDIT" ? "+" : "−"}₹{tx.amount.toFixed(2)}</span></li>)}</ul>}
+          <form action="/portal/wallet" className="flex flex-wrap items-center gap-2 px-4 pb-4 text-sm"><label htmlFor="wallet-type">Transaction type</label><select id="wallet-type" name="type" defaultValue={type ?? ""} className="rounded-control border border-border bg-surface px-3 py-2"><option value="">All</option><option value="CREDIT">Credits</option><option value="DEBIT">Debits</option></select><button className="rounded-control border border-border px-3 py-2 text-accent">Apply filter</button></form>
+          {!transactions.length ? <p className="p-4 text-sm text-ink-2">No wallet transactions match this filter.</p> : <ul className="divide-y divide-border">{transactions.map((tx) => <li key={tx.id} className="p-4 flex items-center justify-between gap-4"><div><p className="text-sm">{tx.note || (tx.type === "CREDIT" ? "Wallet credit" : "Shipment purchase")}</p><p className="text-xs text-ink-3">{tx.createdAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</p></div><span className={`tabular font-medium ${tx.type === "CREDIT" ? "text-success" : "text-ink"}`}>{tx.type === "CREDIT" ? "+" : "−"}₹{tx.amount.toFixed(2)}</span></li>)}</ul>}
         </CardBody>
       </Card>
+      <Pagination basePath="/portal/wallet" page={page} total={total} pageSize={PAGE_SIZE} params={{ type }} />
     </div>
   );
 }

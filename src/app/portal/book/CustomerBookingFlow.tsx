@@ -27,7 +27,7 @@ export function CustomerBookingFlow() {
   const [bookState, bookAction, booking] = useActionState(createCustomerBookingAction, bookingInitial);
   const [bookingKey,setBookingKey]=useState("");
   const [selected, setSelected] = useState<PublicQuote | null>(null);
-  const [route, setRoute] = useState<{ pickupPincode: string; deliveryPincode: string; weightKg: string; lengthCm: string; widthCm: string; heightCm: string } | null>(null);
+  const [route, setRoute] = useState<{ pickupPincode: string; deliveryPincode: string; weightKg: string; lengthCm: string; widthCm: string; heightCm: string; shipmentType: string } | null>(null);
 
   if (bookState.ok && bookState.trackingCode) {
     return (
@@ -55,6 +55,7 @@ export function CustomerBookingFlow() {
                 pickupPincode: String(fd.get("pickupPincode") || ""),
                 deliveryPincode: String(fd.get("deliveryPincode") || ""),
                 weightKg: String(fd.get("weightKg") || ""),
+                shipmentType: String(fd.get("shipmentType") || "NON_DOC"),
                 lengthCm: String(fd.get("lengthCm") || ""), widthCm: String(fd.get("widthCm") || ""), heightCm: String(fd.get("heightCm") || ""),
               });
               checkAction(fd);
@@ -70,6 +71,7 @@ export function CustomerBookingFlow() {
             <Field label="Weight (kg)" htmlFor="weightKg" required>
               <Input id="weightKg" name="weightKg" type="number" step="0.1" min="0.1" required />
             </Field>
+            <Field label="Shipment type" htmlFor="shipmentType" required><select id="shipmentType" name="shipmentType" required className="w-full rounded-control border border-border bg-surface px-3 py-2"><option value="NON_DOC">Parcel / material</option><option value="DOC">Document</option></select></Field>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {([["lengthCm", "Length (cm)"], ["widthCm", "Width (cm)"], ["heightCm", "Height (cm)"]] as const).map(([name, label]) => <Field key={name} label={label} htmlFor={name} required><Input id={name} name={name} type="number" step="0.1" min="0.1" required /></Field>)}
             </div>
@@ -119,6 +121,7 @@ export function CustomerBookingFlow() {
           <input type="hidden" name="pickupPincode" value={route?.pickupPincode ?? ""} />
           <input type="hidden" name="deliveryPincode" value={route?.deliveryPincode ?? ""} />
           <input type="hidden" name="weightKg" value={route?.weightKg ?? ""} />
+          <input type="hidden" name="shipmentType" value={route?.shipmentType ?? "NON_DOC"} />
           <input type="hidden" name="lengthCm" value={route?.lengthCm ?? ""} /><input type="hidden" name="widthCm" value={route?.widthCm ?? ""} /><input type="hidden" name="heightCm" value={route?.heightCm ?? ""} />
 
           <div className="rounded-control border border-border bg-surface-2 p-3 flex items-center justify-between text-sm mb-1">

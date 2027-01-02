@@ -9,14 +9,15 @@ import { COMPANY_PROFILE } from "@/lib/company-profile";
 import { billingPeriod, priceManagedShipment, validateManagedPeriod } from "@/lib/managed-pricing";
 import { dispatchManagedNotifications, queueManagedEvent } from "@/lib/managed-notifications";
 import { boxWeights, storedBoxes } from "@/lib/shipment-boxes";
-import { getAccountingInvoiceBusiness, publishAnyPay, syncAnyPay } from "@/lib/any-pay-accounting";
+import { getAccountingInvoiceBusiness, reserveAccountingInvoiceNumber, publishAnyPay, recoverPendingAccountingLink, syncAnyPay } from "@/lib/any-pay-accounting";
 import { invoiceReviewSchema, sellerInvoiceDetails } from "@/lib/invoice-particulars";
-import { GST_STATES, invoiceFinancialYear, invoiceLocalDate, managedInvoiceNumber, validGstState } from "@/lib/gst-state-codes";
+import { GST_STATES, invoiceFinancialYear, invoiceLocalDate, validGstState } from "@/lib/gst-state-codes";
 import { validGstin } from "@/lib/invoice-particulars";
 import type { ManagedState } from "@/lib/actions/managed-operations";
 import { storeShipmentDocument } from "@/lib/managed-document-storage";
 import { bookingMetaSchema, shipmentContentsSchema, insurancePremiumPaisa } from "@/lib/biz-flow-integration";
 import { isInstantRequest } from "@/lib/managed-billing-mode";
+import { approvedBillWeight, getManagedCourierBill } from "@/lib/managed-courier-bill";
 
 const id = z.string().min(1);
 function result(error: unknown): ManagedState {
@@ -168,7 +169,10 @@ export async function reviewDirectShipmentBillingAction(_: ManagedState, form: F
         insurancePaisa: insurance === "yes" ? Math.round(declaredValuePaisa / 40) : 0, extrasPaisa, reason,
         reviewedAt: new Date().toISOString(), rate: { stepKg: rate.stepKg, divisor: rate.divisor,
           pricePerStepPaisa: rate.pricePerStepPaisa, taxBasisPoints: rate.taxBasisPoints } });
-      await tx.managedShipment.update({ where: { id: shipment.id }, data: { billingReview: review } });
+      const courierBill = getManagedCourierBill(shipment.billingReview);
+      await tx.managedShipment.update({ where: { id: shipment.id }, data: { billingReview: {
+        ...review, ...(courierBill ? { courierBill } : {}),
+      } as unknown as Prisma.InputJsonObject } });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     refresh(); return { ok: true, message: "Shipment billing review saved." };
   } catch (error) { return result(error); }
@@ -217,14 +221,21 @@ export async function draftManagedInvoiceAction(_: ManagedState, form: FormData)
       const rate = customer.managedRate, biz = customer.bizFlowConnection;
       if (biz ? biz.paymentDays == null : !rate) throw new Error("Billing terms are missing.");
       const lines = shipments.map(s => {
+        const bill = getManagedCourierBill(s.billingReview);
+        if (bill && bill.status !== "APPROVED") throw new Error(`Approve the courier bill for AWB ${s.awb} first.`);
+        if (!bill && customer.managedBillingCycle !== "PER_SHIPMENT")
+          throw new Error(`Import and approve the courier bill for AWB ${s.awb} first.`);
+        const surcharge = bill?.approvedSurchargePaisa ?? 0;
         const legacyDirect = !!cutover && !!biz && !s.requests.some(r => r.bizFlowRequest?.partnerRef === biz.partnerRef);
         if (!biz || legacyDirect) {
           const parsed = directBillingReview.safeParse(s.billingReview);
           if (!parsed.success) throw new Error(`Review billing, insurance and charges for AWB ${s.awb} first.`);
-          const review = parsed.data, price = priceManagedShipment(s, review.rate);
-          const amountPaisa = price.amountPaisa + review.insurancePaisa + review.extrasPaisa;
+          const review = parsed.data, bookedPrice = priceManagedShipment(s, review.rate);
+          const steps = bill ? approvedBillWeight(bill, review.rate.stepKg) : bookedPrice.steps;
+          const price = { steps, chargeableKg: Number((steps * review.rate.stepKg).toFixed(6)), amountPaisa: steps * review.rate.pricePerStepPaisa };
+          const amountPaisa = price.amountPaisa + review.insurancePaisa + review.extrasPaisa + surcharge;
           return { shipmentId: s.id, awb: s.awb, ...price, amountPaisa, insurancePaisa: review.insurancePaisa,
-            extrasPaisa: review.extrasPaisa, pricingNote: review.reason || null,
+            extrasPaisa: review.extrasPaisa + surcharge, pricingNote: review.reason || null,
             taxPaisa: Math.round(amountPaisa * review.rate.taxBasisPoints / 10000), stepKg: review.rate.stepKg,
             pricePerStepPaisa: review.rate.pricePerStepPaisa, taxBasisPoints: review.rate.taxBasisPoints };
         }
@@ -234,11 +245,16 @@ export async function draftManagedInvoiceAction(_: ManagedState, form: FormData)
         if ((s.status === "RTO" && !quote.approvedRtoPaisa) || (s.status === "DELIVERED" && quote.approvedRtoPaisa)) throw new Error(`Reapprove the return charge for AWB ${s.awb}.`);
         const kg = boxWeights(storedBoxes(s), quote.approvedDivisor).chargeableKg;
         if (kg !== quote.approvedChargeableKg) throw new Error(`Measurements changed. Reapprove the quote for AWB ${s.awb}.`);
-        return { shipmentId: s.id, awb: s.awb, chargeableKg: kg, steps: 1, stepKg: kg, pricePerStepPaisa: quote.approvedAmountPaisa,
-          taxBasisPoints: quote.approvedTaxBasisPoints, amountPaisa: quote.approvedAmountPaisa,
+        const agreedBilledWeight = bill?.quoteApprovedAt === quote.quoteApprovedAt.toISOString() && bill.quoteBilledWeightKg === bill.billedWeightKg;
+        if (bill && Math.abs(bill.billedWeightKg - kg) > 0.000001 && !agreedBilledWeight)
+          throw new Error(`Courier weight differs from the approved MLB quote for AWB ${s.awb}. Resolve the quote before invoicing.`);
+        const amountPaisa = quote.approvedAmountPaisa + surcharge;
+        const billedKg = agreedBilledWeight ? bill!.billedWeightKg : kg;
+        return { shipmentId: s.id, awb: s.awb, chargeableKg: billedKg, steps: 1, stepKg: billedKg, pricePerStepPaisa: quote.approvedAmountPaisa,
+          taxBasisPoints: quote.approvedTaxBasisPoints, amountPaisa,
           insurancePaisa: quote.approvedInsurancePaisa ?? 0,
-          extrasPaisa: quote.approvedExtrasPaisa ?? 0,
-          taxPaisa: Math.round(quote.approvedAmountPaisa * quote.approvedTaxBasisPoints / 10000), pricingNote: quote.quoteNote };
+          extrasPaisa: (quote.approvedExtrasPaisa ?? 0) + surcharge,
+          taxPaisa: Math.round(amountPaisa * quote.approvedTaxBasisPoints / 10000), pricingNote: quote.quoteNote };
       });
       const subtotalPaisa = lines.reduce((a, l) => a + l.amountPaisa, 0), taxPaisa = lines.reduce((a, l) => a + l.taxPaisa, 0);
       if (subtotalPaisa + taxPaisa > 2147483647) throw new Error("Invoice exceeds supported limit.");
@@ -247,6 +263,7 @@ export async function draftManagedInvoiceAction(_: ManagedState, form: FormData)
         subtotalPaisa, taxPaisa, totalPaisa: subtotalPaisa + taxPaisa, paymentDays: biz ? biz.paymentDays! : rate!.paymentDays,
         taxDetails: { billingFrom: d.from, billingTo: d.to, shipmentSnapshots: shipments.map(s => ({
           awb: s.awb, bookedDate: invoiceLocalDate(s.bookedAt), destination: s.destination,
+          courierSurchargePaisa: getManagedCourierBill(s.billingReview)?.approvedSurchargePaisa ?? 0,
         })) },
         billTo: { name: customer.billingName, address: customer.billingAddress, gstin: customer.gstin, state: customer.billingState, email: customer.billingEmail, phone: customer.phone },
         seller: { name: "AN Logistics", subtitle: "a unit of AN Group" },
@@ -261,6 +278,58 @@ export async function draftManagedInvoiceAction(_: ManagedState, form: FormData)
     refresh(); return { ok: true, message: "Draft invoice created. Review before issuing." };
   } catch (error) { return result(error); }
 }
+async function issueManagedInvoice(invoiceId: string, form: FormData, signedQrDriveFileId: string | null) {
+  const business = await getAccountingInvoiceBusiness();
+  const candidate = await prisma.$transaction(async tx => {
+    const invoice = await tx.managedInvoice.findUnique({ where: { id: invoiceId }, include: { lines: true } });
+    if (!invoice || invoice.status !== "REVIEW" || form.get("verified") !== "yes") throw new Error("Verify the prepared invoice before issuing.");
+    const details = invoice.taxDetails as Record<string, unknown> | null;
+    if (!details) throw new Error("Invoice particulars are missing.");
+    const seller = invoice.seller as Record<string, unknown>;
+    if (!business.gstin || business.gstin.toUpperCase() !== String(seller.gstin ?? "").toUpperCase())
+      throw new Error("Accounting seller does not match the prepared invoice.");
+    const retry = details.issuePending === true;
+    if (invoice.accountingSyncStarted && !retry) throw new Error("Accounting reconciliation is required before issuing.");
+    if (retry) {
+      const enteredIrn = String(form.get("irn") ?? "").trim().toLowerCase();
+      if ((enteredIrn && enteredIrn !== details.irn) || signedQrDriveFileId) throw new Error("The pending invoice particulars are frozen. Retry with the original details.");
+    } else {
+      const irn = String(form.get("irn") ?? "").trim().toLowerCase();
+      if ((details.eInvoice === "required" || irn) && !/^[a-f0-9]{64}$/.test(irn)) throw new Error("Enter a valid IRN.");
+      if (details.eInvoice === "required" && !signedQrDriveFileId) throw new Error("Upload the signed QR obtained from the e-invoice portal.");
+      const issuedAt = new Date(String(details.preparedAt));
+      if (!Number.isFinite(issuedAt.getTime()) || invoiceLocalDate(issuedAt) !== invoiceLocalDate(new Date()) ||
+          details.financialYear !== invoiceFinancialYear(issuedAt)) throw new Error("Void this preparation and prepare again for today's date.");
+      const staged = await tx.managedInvoice.updateMany({ where: { id: invoiceId, status: "REVIEW", accountingSyncStarted: false },
+        data: { accountingSyncStarted: true, taxDetails: { ...details, issuePending: true, irn: irn || null, signedQrDriveFileId } as Prisma.InputJsonValue } });
+      if (!staged.count) throw new Error("Invoice changed. Reload before issuing.");
+    }
+    const issuedAt = new Date(String(details.preparedAt));
+    if (!Number.isFinite(issuedAt.getTime())) throw new Error("Invalid prepared date.");
+    return { ...invoice, status: "ISSUED", issuedAt, dueAt: new Date(issuedAt.getTime() + invoice.paymentDays * 86400000),
+      taxDetails: { ...details, irn: retry ? details.irn : String(form.get("irn") ?? "").trim().toLowerCase() || null } as Prisma.JsonObject };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  try {
+    // Accounting uses the stable invoice number as its idempotency key.
+    if (candidate.issuedAt && invoiceLocalDate(candidate.issuedAt) !== invoiceLocalDate(new Date()))
+      await recoverPendingAccountingLink(candidate);
+    else await publishAnyPay(candidate, { pendingIssue: true });
+  } catch {
+    throw new Error("Accounting publication was not confirmed. The invoice remains in review. Retry the same invoice after checking Accounting.");
+  }
+  await prisma.$transaction(async tx => {
+    const current = await tx.managedInvoice.findUnique({ where: { id: invoiceId } });
+    if (!current || current.status !== "REVIEW" || !current.accountingInvoiceId) throw new Error("Accounting link requires reconciliation.");
+    const details = current.taxDetails as Record<string, unknown>;
+    const issued = await tx.managedInvoice.updateMany({ where: { id: invoiceId, status: "REVIEW", accountingSyncStarted: true, accountingInvoiceId: current.accountingInvoiceId },
+      data: { status: "ISSUED", issuedAt: candidate.issuedAt, dueAt: candidate.dueAt,
+        taxDetails: { ...details, issuePending: false } as Prisma.InputJsonValue } });
+    if (!issued.count) throw new Error("Invoice changed. Reconcile Accounting before retrying.");
+    await queueManagedEvent(tx, current.customerId, `invoice:${invoiceId}`, "INVOICE");
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  try { await syncAnyPay(invoiceId); } catch { /* Issued and linked; payment sync can be retried. */ }
+}
+
 export async function changeManagedInvoiceAction(_: ManagedState, form: FormData): Promise<ManagedState> {
   await requireOnboardingAdmin();
   try {
@@ -275,6 +344,10 @@ export async function changeManagedInvoiceAction(_: ManagedState, form: FormData
       if (!bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) throw new Error("Invalid PNG file.");
       signedQrDriveFileId = await storeShipmentDocument("invoice-" + d.invoiceId + "-signed-qr.png", "image/png", Uint8Array.from(bytes).buffer);
     }
+    if (d.operation === "ISSUE") {
+      await issueManagedInvoice(d.invoiceId, form, signedQrDriveFileId);
+      refresh(); return { ok: true, message: "Invoice issued and linked to Accounting." };
+    }
     const business = d.operation === "PREPARE" ? await getAccountingInvoiceBusiness() : null;
     const accountingSeller = business ? { ...sellerInvoiceDetails(business), email: COMPANY_PROFILE.email, phone: COMPANY_PROFILE.phone,
       bankDetails: business.invoiceBankDetails ?? null } : null;
@@ -287,7 +360,7 @@ export async function changeManagedInvoiceAction(_: ManagedState, form: FormData
         return;
       }
       if (d.operation === "DELETE" && invoice.status === "DRAFT") { await tx.managedInvoice.delete({ where: { id: invoice.id } }); return; }
-      if (d.operation === "VOID" && invoice.status === "REVIEW" && form.get("verified") === "yes") {
+      if (d.operation === "VOID" && invoice.status === "REVIEW" && !invoice.accountingSyncStarted && form.get("verified") === "yes") {
         const lines = await tx.managedInvoiceLine.findMany({ where: { invoiceId: invoice.id } });
         await tx.managedInvoice.update({ where: { id: invoice.id }, data: { status: "VOID",
           taxDetails: { ...(invoice.taxDetails as Record<string, unknown>), voidLines: lines } as Prisma.InputJsonValue } });
@@ -307,30 +380,16 @@ export async function changeManagedInvoiceAction(_: ManagedState, form: FormData
           await tx.managedInvoiceLine.update({ where: { id: line.id }, data: { deliveryAddress: address } });
         }
         if (form.get("verified") !== "yes" || form.get("forwardCharge") !== "yes") throw new Error("Confirm invoice particulars and forward-charge treatment.");
-        const preparedAt = new Date();
+        const reservation = await reserveAccountingInvoiceNumber(invoice.id, buyer.gstin ? String(buyer.gstin) : null, seller.gstin);
+        const preparedAt = new Date(reservation.reservedAt);
         const fy = invoiceFinancialYear(preparedAt);
-        const sequence = await tx.managedInvoiceSequence.upsert({ where: { financialYear: fy },
-          create: { financialYear: fy, lastNumber: 1 }, update: { lastNumber: { increment: 1 } } });
-        const number = managedInvoiceNumber(fy, sequence.lastNumber);
+        if (reservation.financialYearLabel.slice(2) !== fy || invoiceFinancialYear(new Date()) !== fy)
+          throw new Error("Accounting financial year differs or reservation has expired. Create a new draft.");
+        const number = reservation.invoiceNumber;
         await tx.managedInvoice.update({ where: { id: invoice.id }, data: { number, status: "REVIEW", seller,
           billTo: { ...buyer, email: billingEmail, state: GST_STATES[review.billingStateCode], stateCode: review.billingStateCode } as Prisma.InputJsonValue,
           taxDetails: { ...(invoice.taxDetails as Record<string, Prisma.InputJsonValue> | null), ...review, eInvoice, reverseCharge: false, financialYear: fy, preparedAt: preparedAt.toISOString() } } });
         return;
-      }
-      if (d.operation === "ISSUE" && invoice.status === "REVIEW") {
-        const details = invoice.taxDetails as Record<string, unknown> | null;
-        if (!details || details.financialYear !== invoiceFinancialYear(new Date()) || form.get("verified") !== "yes")
-          throw new Error("Verify the prepared invoice before issuing. Prepare a new invoice if the financial year changed.");
-        const irn = String(form.get("irn") ?? "").trim().toLowerCase();
-        if (details.eInvoice === "required" && !/^[a-f0-9]{64}$/.test(irn)) throw new Error("Enter the IRN obtained from the e-invoice portal.");
-        if (irn && !/^[a-f0-9]{64}$/.test(irn)) throw new Error("Invalid IRN format.");
-        if (details.eInvoice === "required" && !signedQrDriveFileId) throw new Error("Upload the signed QR obtained from the e-invoice portal.");
-        const issuedAt = new Date(String(details.preparedAt)), days = invoice.paymentDays;
-        if (!Number.isFinite(issuedAt.getTime())) throw new Error("Invalid prepared invoice date.");
-        if (invoiceLocalDate(issuedAt) !== invoiceLocalDate(new Date())) throw new Error("Void this reservation and prepare again for today's invoice date.");
-        const changed = await tx.managedInvoice.updateMany({ where: { id: invoice.id, status: "REVIEW" }, data: { status: "ISSUED", issuedAt, dueAt: new Date(issuedAt.getTime() + days * 86400000), taxDetails: { ...details, irn: irn || null, signedQr: null, signedQrDriveFileId } as Prisma.InputJsonValue } });
-        if (!changed.count) throw new Error("Invoice was already changed.");
-        await queueManagedEvent(tx, invoice.customerId, `invoice:${invoice.id}`, "INVOICE"); return;
       }
       if (d.operation === "PAID" && invoice.status === "ISSUED" && d.paymentRef) {
         if (invoice.accountingSyncStarted) throw new Error("Verify this payment in Accounting and sync ANy Pay instead.");
@@ -342,19 +401,7 @@ export async function changeManagedInvoiceAction(_: ManagedState, form: FormData
         return;
       }
       throw new Error("Invalid invoice status or missing payment reference.");
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    if (d.operation === "ISSUE") {
-      const invoice = await prisma.managedInvoice.findUnique({ where: { id: d.invoiceId }, include: { lines: true } });
-      if (invoice?.status === "ISSUED" && invoice.lines.some(l => l.bookingRequestId)) {
-        try {
-          await prisma.managedInvoice.update({ where: { id: invoice.id }, data: { accountingSyncStarted: true } });
-          await publishAnyPay(invoice);
-          await syncAnyPay(invoice.id);
-        } catch {
-          refresh(); return { ok: true, message: "Invoice issued. ANy Pay publication needs attention in Invoices; verify Accounting before retrying." };
-        }
-      }
-    }
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000 });
     refresh(); return { ok: true, message: "Invoice updated." };
   } catch (error) { return result(error); }
 }

@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { requireOnboardingAdmin } from "@/lib/onboarding";
+import { requireOnboardingAdminPage } from "@/lib/onboarding";
 import { renderDtdcLetterheadHtml, renderDtdcSalesAgreementHtml } from "@/lib/dtdc-documents";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Card, CardBody } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 
 export default async function CourierDocumentsPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireOnboardingAdmin();
+  await requireOnboardingAdminPage();
   const { id } = await params;
   const courier = await prisma.courierPartner.findUnique({ where: { id }, include: { apiConfig: true, rateCards: { include: { slabs: true }, orderBy: { effectiveFrom: "desc" }, take: 1 } } });
   if (!courier) notFound();

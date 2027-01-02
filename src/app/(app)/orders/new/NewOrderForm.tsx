@@ -1,7 +1,7 @@
 "use client";
 
-import { useActionState, useEffect, useState, useTransition } from "react";
-import { createOrderAction, createCustomerAction, type CreateOrderState } from "@/lib/actions/orders";
+import { useActionState, useState, useTransition } from "react";
+import { createOrderAction, createCustomerAction, searchOrderOptions, type CreateOrderState } from "@/lib/actions/orders";
 import { Field, Input, Select, Textarea } from "@/components/ui/Field";
 import { Button } from "@/components/ui/Button";
 import { Card, CardBody } from "@/components/ui/Card";
@@ -18,30 +18,63 @@ export function NewOrderForm({
   customers: initialCustomers,
   tenants = [],
   defaultTenantId,
+  isStaff,
+  initialCustomerNext,
+  initialTenantNext,
 }: {
   customers: CustomerOption[];
   tenants?: TenantOption[];
   defaultTenantId: string;
+  isStaff: boolean;
+  initialCustomerNext: boolean;
+  initialTenantNext: boolean;
 }) {
-  const isStaff = tenants.length > 0;
   const [selectedTenantId, setSelectedTenantId] = useState(defaultTenantId);
+  const [tenantQuery, setTenantQuery] = useState("");
+  const [customerQuery, setCustomerQuery] = useState("");
   const [state, formAction, pending] = useActionState(createOrderAction, initialState);
-  const [allCustomers, setCustomers] = useState(initialCustomers);
-  const customers = isStaff ? allCustomers.filter((c) => c.tenantId === selectedTenantId) : allCustomers;
-  const [selectedCustomerId, setSelectedCustomerId] = useState(customers[0]?.id ?? "");
-  const [showNewCustomer, setShowNewCustomer] = useState(initialCustomers.length === 0);
+  const [customers, setCustomers] = useState(initialCustomers);
+  const [tenantOptions, setTenantOptions] = useState(tenants);
+  const [selectedCustomerId, setSelectedCustomerId] = useState(initialCustomers[0]?.id ?? "");
+  const [selectedCustomer, setSelectedCustomer] = useState<CustomerOption | undefined>(initialCustomers[0]);
+  const [selectedTenant, setSelectedTenant] = useState<TenantOption | undefined>(tenants.find(t => t.id === defaultTenantId));
+  const [customerPage, setCustomerPage] = useState(0);
+  const [tenantPage, setTenantPage] = useState(0);
+  const [customerNext, setCustomerNext] = useState(initialCustomerNext);
+  const [tenantNext, setTenantNext] = useState(initialTenantNext);
+  const [lookupError, setLookupError] = useState("");
+  const [searching, startSearch] = useTransition();
+  const shownCustomers = selectedCustomer && !customers.some(c => c.id === selectedCustomer.id) ? [selectedCustomer, ...customers] : customers;
+  const shownTenants = selectedTenant && !tenantOptions.some(t => t.id === selectedTenant.id) ? [selectedTenant, ...tenantOptions] : tenantOptions;
+  const [showNewCustomer, setShowNewCustomer] = useState(!isStaff && initialCustomers.length === 0);
   const [newCustomerName, setNewCustomerName] = useState("");
   const [newCustomerPhone, setNewCustomerPhone] = useState("");
   const [creatingCustomer, startCreatingCustomer] = useTransition();
   const [customerError, setCustomerError] = useState<string | null>(null);
   const [dimensions, setDimensions] = useState({ lengthCm: "", widthCm: "", heightCm: "" });
 
-  useEffect(() => {
-    // The selected customer must be reset when staff switch tenant context.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSelectedCustomerId((prev) => (customers.some((c) => c.id === prev) ? prev : customers[0]?.id ?? ""));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedTenantId]);
+  function lookup(kind: "tenants" | "customers", page: number, tenant = selectedTenantId) {
+    setLookupError("");
+    startSearch(async () => {
+      try {
+        const result = await searchOrderOptions(kind, kind === "tenants" ? tenantQuery : customerQuery, page, tenant);
+        if (kind === "tenants") { setTenantOptions(result.rows); setTenantPage(page); setTenantNext(result.hasNext); }
+        else { setCustomers(result.rows as CustomerOption[]); setCustomerPage(page); setCustomerNext(result.hasNext); }
+      } catch { setLookupError("Search failed. Try again."); }
+    });
+  }
+  function changeTenant(id: string) {
+    setSelectedTenantId(id); setSelectedTenant(shownTenants.find(t => t.id === id));
+    setSelectedCustomerId(""); setSelectedCustomer(undefined); setCustomers([]);
+    setCustomerQuery(""); setCustomerPage(0); setCustomerNext(false);
+    setShowNewCustomer(false);
+    startSearch(async () => {
+      try {
+        const result = await searchOrderOptions("customers", "", 0, id);
+        setCustomers(result.rows as CustomerOption[]); setCustomerNext(result.hasNext);
+      } catch { setLookupError("Customer search failed. Try again."); }
+    });
+  }
 
   const errors = state.errors ?? {};
   const [pickupPincodeError, setPickupPincodeError] = useState<string | null>(null);
@@ -66,6 +99,7 @@ export function NewOrderForm({
         const customer = await createCustomerAction(fd);
         setCustomers((prev) => [...prev, { ...customer, tenantId: customer.tenantId ?? selectedTenantId }]);
         setSelectedCustomerId(customer.id);
+        setSelectedCustomer({ ...customer, tenantId: customer.tenantId ?? selectedTenantId });
         setShowNewCustomer(false);
         setNewCustomerName("");
         setNewCustomerPhone("");
@@ -81,14 +115,19 @@ export function NewOrderForm({
         <Card>
           <CardBody className="flex flex-col gap-4">
             <h2 className="h-section">Tenant</h2>
+            <Input aria-label="Search tenants" placeholder="Search tenants" value={tenantQuery} onChange={(e) => setTenantQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); lookup("tenants", 0); } }} />
+            <div className="flex gap-3 text-sm"><button type="button" disabled={searching} onClick={() => lookup("tenants", 0)}>Search</button>
+              <button type="button" disabled={searching || !tenantPage} onClick={() => lookup("tenants", tenantPage - 1)}>Previous</button>
+              <span>Page {tenantPage + 1}</span><button type="button" disabled={searching || !tenantNext} onClick={() => lookup("tenants", tenantPage + 1)}>Next</button></div>
             <Field label="Tenant" htmlFor="tenantId" required>
               <Select
                 id="tenantId"
                 name="tenantId"
+                disabled={searching}
                 value={selectedTenantId}
-                onChange={(e) => setSelectedTenantId(e.target.value)}
+                onChange={(e) => changeTenant(e.target.value)}
               >
-                {tenants.map((t) => (
+                {shownTenants.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
                   </option>
@@ -104,17 +143,23 @@ export function NewOrderForm({
           <h2 className="h-section">Customer</h2>
 
           {!showNewCustomer ? (
-            <div className="flex items-end gap-2">
+            <div className="flex flex-col gap-2">
+              <Input aria-label="Search customers" placeholder="Search customers by name or phone" value={customerQuery} onChange={(e) => setCustomerQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); lookup("customers", 0); } }} />
+              <div className="flex gap-3 text-sm"><button type="button" disabled={searching} onClick={() => lookup("customers", 0)}>Search</button>
+                <button type="button" disabled={searching || !customerPage} onClick={() => lookup("customers", customerPage - 1)}>Previous</button>
+                <span>Page {customerPage + 1}</span><button type="button" disabled={searching || !customerNext} onClick={() => lookup("customers", customerPage + 1)}>Next</button></div>
+              <div className="flex items-end gap-2">
               <Field label="Customer" htmlFor="customerId" required className="flex-1">
                 <Select
                   id="customerId"
                   name="customerId"
+                  disabled={searching}
                   value={selectedCustomerId}
-                  onChange={(e) => setSelectedCustomerId(e.target.value)}
+                  onChange={(e) => { setSelectedCustomerId(e.target.value); setSelectedCustomer(shownCustomers.find(c => c.id === e.target.value)); }}
                   invalid={!!errors.customerId}
                 >
-                  {customers.length === 0 && <option value="">No customers yet</option>}
-                  {customers.map((c) => (
+                  <option value="">Select customer</option>
+                  {shownCustomers.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} {c.phone ? `· ${c.phone}` : ""}
                     </option>
@@ -124,6 +169,8 @@ export function NewOrderForm({
               <Button type="button" variant="secondary" onClick={() => setShowNewCustomer(true)}>
                 <Plus className="size-4" /> New
               </Button>
+              </div>
+              {lookupError && <p role="alert" className="text-danger text-sm">{lookupError}</p>}
             </div>
           ) : (
             <div className="flex flex-col gap-3 rounded-control border border-border bg-surface-2 p-3">
@@ -219,6 +266,7 @@ export function NewOrderForm({
       <Card>
         <CardBody className="flex flex-col gap-4">
           <h2 className="h-section">Package</h2>
+          <Field label="Shipment type" htmlFor="shipmentType" required><Select id="shipmentType" name="shipmentType" defaultValue="NON_DOC" required><option value="NON_DOC">Parcel / material</option><option value="DOC">Document</option></Select></Field>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Weight (kg)" htmlFor="weightKg" error={errors.weightKg?.[0]}>
               <Input id="weightKg" name="weightKg" type="number" step="0.1" min="0" />
@@ -249,7 +297,7 @@ export function NewOrderForm({
       {state.message && <p className="text-sm text-danger">{state.message}</p>}
 
       <div className="flex justify-end">
-        <Button type="submit" loading={pending} disabled={!selectedCustomerId}>
+        <Button type="submit" loading={pending} disabled={!selectedCustomerId || searching}>
           Create order
         </Button>
       </div>

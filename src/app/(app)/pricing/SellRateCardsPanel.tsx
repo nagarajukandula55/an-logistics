@@ -11,6 +11,7 @@ import { CheckCircle2, Pencil, Plus, Trash2 } from "lucide-react";
 type Slab = {
   id: string;
   zone: string;
+  shipmentType: string | null;
   minWeightKg: number;
   maxWeightKg: number;
   price: number;
@@ -29,10 +30,10 @@ type SellRateCard = {
   courierPartnerId?: string | null;
 };
 
-type DraftSlab = { zone: string; minWeightKg: string; maxWeightKg: string; price: string };
+type DraftSlab = { zone: string; shipmentType: string; minWeightKg: string; maxWeightKg: string; price: string };
 
 function emptyDraftSlab(): DraftSlab {
-  return { zone: "", minWeightKg: "", maxWeightKg: "", price: "" };
+  return { zone: "", shipmentType: "ANY", minWeightKg: "", maxWeightKg: "", price: "" };
 }
 
 function displayZone(zone: string) {
@@ -73,10 +74,10 @@ function RateSlabTable({ slabs }: { slabs: Slab[] }) {
     </div>
     <div className="overflow-hidden rounded-control border border-border">
       <div className="overflow-x-auto"><table className="min-w-full text-left text-sm">
-        <thead className="bg-surface-2 text-xs text-ink-2"><tr><th scope="col" className="px-3 py-3">Destination / zone</th><th scope="col" className="px-3 py-3">Weight range</th><th scope="col" className="px-3 py-3 text-right">Selling price</th></tr></thead>
+        <thead className="bg-surface-2 text-xs text-ink-2"><tr><th scope="col" className="px-3 py-3">Destination / zone</th><th scope="col" className="px-3 py-3">Type</th><th scope="col" className="px-3 py-3">Weight range</th><th scope="col" className="px-3 py-3 text-right">Selling price</th></tr></thead>
         <tbody className="divide-y divide-border">
-          {rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((slab) => <tr key={slab.id}><td className="px-3 py-3 font-medium text-ink">{displayZone(slab.zone)}</td><td className="px-3 py-3 text-ink-2">{displayWeight(slab.minWeightKg, slab.maxWeightKg)}</td><td className="whitespace-nowrap px-3 py-3 text-right font-semibold text-ink tabular">Rs. {slab.price.toFixed(2)}</td></tr>)}
-          {!rows.length && <tr><td colSpan={3} className="px-3 py-5 text-center text-ink-2">No matching rates. Change or clear the filters.</td></tr>}
+          {rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((slab) => <tr key={slab.id}><td className="px-3 py-3 font-medium text-ink">{displayZone(slab.zone)}</td><td className="px-3 py-3 text-ink-2">{slab.shipmentType === "DOC" ? "Document" : slab.shipmentType === "NON_DOC" ? "Parcel" : "Both"}</td><td className="px-3 py-3 text-ink-2">{displayWeight(slab.minWeightKg, slab.maxWeightKg)}</td><td className="whitespace-nowrap px-3 py-3 text-right font-semibold text-ink tabular">Rs. {slab.price.toFixed(2)}</td></tr>)}
+          {!rows.length && <tr><td colSpan={4} className="px-3 py-5 text-center text-ink-2">No matching rates. Change or clear the filters.</td></tr>}
         </tbody>
       </table></div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-ink-2">
@@ -91,17 +92,17 @@ function EditRateCardForm({ card, audience, courierPartnerId, tenantId, customer
   const [name, setName] = useState(card.name);
   const [effectiveFrom, setEffectiveFrom] = useState(format(card.effectiveFrom, "yyyy-MM-dd"));
   const [minMarginPercent, setMinMarginPercent] = useState(card.minMarginPercent == null ? "" : String(card.minMarginPercent));
-  const [slabs, setSlabs] = useState<DraftSlab[]>(card.slabs.map((s) => ({ zone: s.zone, minWeightKg: String(s.minWeightKg), maxWeightKg: String(s.maxWeightKg), price: String(s.price) })));
+  const [slabs, setSlabs] = useState<DraftSlab[]>(card.slabs.map((s) => ({ zone: s.zone, shipmentType: s.shipmentType ?? "ANY", minWeightKg: String(s.minWeightKg), maxWeightKg: String(s.maxWeightKg), price: String(s.price) })));
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   function save() {
     setError(null);
     const fd = new FormData();
-    fd.set("cardId", card.id); fd.set("audience", audience); fd.set("name", name); fd.set("effectiveFrom", effectiveFrom); fd.set("slabsJson", JSON.stringify(slabs.map((s) => ({ zone: s.zone.trim(), minWeightKg: Number(s.minWeightKg), maxWeightKg: Number(s.maxWeightKg), price: Number(s.price) }))));
+    fd.set("cardId", card.id); fd.set("audience", audience); fd.set("name", name); fd.set("effectiveFrom", effectiveFrom); fd.set("slabsJson", JSON.stringify(slabs.map((s) => ({ zone: s.zone.trim(), shipmentType: s.shipmentType === "ANY" ? null : s.shipmentType, minWeightKg: Number(s.minWeightKg), maxWeightKg: Number(s.maxWeightKg), price: Number(s.price) }))));
     if (courierPartnerId) fd.set("courierPartnerId", courierPartnerId); if (tenantId) fd.set("tenantId", tenantId); if (customerId) fd.set("customerId", customerId); if (minMarginPercent) fd.set("minMarginPercent", minMarginPercent);
     startTransition(async () => { try { await updateSellRateCardAction(fd); onDone(); } catch (e) { setError(e instanceof Error ? e.message : "Could not update rate card"); } });
   }
-  return <div className="mt-3 rounded-control border border-accent/30 bg-accent-soft p-3"><div className="grid grid-cols-1 gap-2 sm:grid-cols-3"><Field label="Rate card name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field><Field label="Effective from"><Input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} /></Field><Field label="Minimum margin %"><Input type="number" value={minMarginPercent} onChange={(e) => setMinMarginPercent(e.target.value)} /></Field></div><div className="mt-2 flex flex-col gap-2">{slabs.map((s, i) => <div key={i} className="grid grid-cols-[1fr_1fr_1fr_1fr_auto] gap-2"><Input aria-label="Zone" value={s.zone} onChange={(e) => setSlabs((p) => p.map((x, j) => j === i ? { ...x, zone: e.target.value } : x))} /><Input aria-label="From kg" type="number" value={s.minWeightKg} onChange={(e) => setSlabs((p) => p.map((x, j) => j === i ? { ...x, minWeightKg: e.target.value } : x))} /><Input aria-label="To kg" type="number" value={s.maxWeightKg} onChange={(e) => setSlabs((p) => p.map((x, j) => j === i ? { ...x, maxWeightKg: e.target.value } : x))} /><Input aria-label="Price" type="number" value={s.price} onChange={(e) => setSlabs((p) => p.map((x, j) => j === i ? { ...x, price: e.target.value } : x))} /><Button type="button" size="sm" variant="ghost" onClick={() => setSlabs((p) => p.filter((_, j) => j !== i))} disabled={slabs.length === 1}><Trash2 className="size-4" /></Button></div>)}</div><div className="mt-2 flex gap-2"><Button type="button" size="sm" variant="secondary" onClick={() => setSlabs((p) => [...p, emptyDraftSlab()])}><Plus className="size-4" /> Add slab</Button><Button type="button" size="sm" loading={pending} onClick={save}>Save draft</Button><Button type="button" size="sm" variant="ghost" onClick={onDone}>Cancel</Button></div>{error && <p className="mt-2 text-xs text-danger">{error}</p>}</div>;
+  return <div className="mt-3 rounded-control border border-accent/30 bg-accent-soft p-3"><div className="grid grid-cols-1 gap-2 sm:grid-cols-3"><Field label="Rate card name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field><Field label="Effective from"><Input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} /></Field><Field label="Minimum margin %"><Input type="number" value={minMarginPercent} onChange={(e) => setMinMarginPercent(e.target.value)} /></Field></div><div className="mt-2 flex flex-col gap-2">{slabs.map((s, i) => <div key={i} className="grid grid-cols-[1fr_1fr_1fr_1fr_1fr_auto] gap-2"><select aria-label="Shipment type" value={s.shipmentType} onChange={e => setSlabs((p) => p.map((x, j) => j === i ? { ...x, shipmentType: e.target.value } : x))} className="rounded-control border border-border bg-surface px-2"><option value="ANY">Both types</option><option value="DOC">Document</option><option value="NON_DOC">Parcel</option></select><Input aria-label="Zone" value={s.zone} onChange={(e) => setSlabs((p) => p.map((x, j) => j === i ? { ...x, zone: e.target.value } : x))} /><Input aria-label="From kg" type="number" value={s.minWeightKg} onChange={(e) => setSlabs((p) => p.map((x, j) => j === i ? { ...x, minWeightKg: e.target.value } : x))} /><Input aria-label="To kg" type="number" value={s.maxWeightKg} onChange={(e) => setSlabs((p) => p.map((x, j) => j === i ? { ...x, maxWeightKg: e.target.value } : x))} /><Input aria-label="Price" type="number" value={s.price} onChange={(e) => setSlabs((p) => p.map((x, j) => j === i ? { ...x, price: e.target.value } : x))} /><Button type="button" size="sm" variant="ghost" onClick={() => setSlabs((p) => p.filter((_, j) => j !== i))} disabled={slabs.length === 1}><Trash2 className="size-4" /></Button></div>)}</div><div className="mt-2 flex gap-2"><Button type="button" size="sm" variant="secondary" onClick={() => setSlabs((p) => [...p, emptyDraftSlab()])}><Plus className="size-4" /> Add slab</Button><Button type="button" size="sm" loading={pending} onClick={save}>Save draft</Button><Button type="button" size="sm" variant="ghost" onClick={onDone}>Cancel</Button></div>{error && <p className="mt-2 text-xs text-danger">{error}</p>}</div>;
 }
 
 function FinalizeButton({ id }: { id: string }) { const [pending, startTransition] = useTransition(); const [error, setError] = useState<string | null>(null); return <span><Button type="button" size="sm" loading={pending} onClick={() => startTransition(async () => { try { await finalizeSellRateCardAction(id); } catch (e) { setError(e instanceof Error ? e.message : "Could not finalize rate card"); } })}><CheckCircle2 className="size-4" /> Finalize rates</Button>{error && <span className="ml-2 text-xs text-danger">{error}</span>}</span>; }
@@ -159,6 +160,7 @@ export function SellRateCardsPanel({ audience = "DEFAULT", courierPartnerId, ten
       JSON.stringify(
         slabs.map((s) => ({
           zone: s.zone.trim(),
+          shipmentType: s.shipmentType === "ANY" ? null : s.shipmentType,
           minWeightKg: Number(s.minWeightKg),
           maxWeightKg: Number(s.maxWeightKg),
           price: Number(s.price),
@@ -240,8 +242,8 @@ export function SellRateCardsPanel({ audience = "DEFAULT", courierPartnerId, ten
           <div className="flex flex-col gap-2">
             <p className="text-sm font-medium text-ink-2">Slabs</p>
             {slabs.map((slab, i) => (
-              <div key={i} className="grid grid-cols-[1fr_1fr_1fr_1fr_auto] gap-2 items-end">
-                <Field label="Zone" htmlFor={`${id}-slab-zone-${i}`}>
+              <div key={i} className="grid grid-cols-[1fr_1fr_1fr_1fr_1fr_auto] gap-2 items-end">
+                <Field label="Type" htmlFor={`${id}-slab-type-${i}`}><select id={`${id}-slab-type-${i}`} value={slab.shipmentType} onChange={e => updateSlab(i, { shipmentType: e.target.value })} className="h-10 rounded-control border border-border bg-surface px-2 text-sm"><option value="ANY">Both types</option><option value="DOC">Document</option><option value="NON_DOC">Parcel</option></select></Field><Field label="Zone" htmlFor={`${id}-slab-zone-${i}`}>
                   <Input
                     id={`${id}-slab-zone-${i}`}
                     value={slab.zone}

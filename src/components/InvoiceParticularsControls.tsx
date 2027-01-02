@@ -3,7 +3,7 @@ import { useActionState } from "react";
 import { changeManagedInvoiceAction } from "@/lib/actions/managed-billing";
 import { GST_STATES } from "@/lib/gst-state-codes";
 
-export function InvoiceParticularsControls({ id, status, defaultState, defaultEmail, eInvoiceRequested, missingLines }: { id: string; status: string; defaultState?: string; defaultEmail?: string; eInvoiceRequested?: boolean; missingLines: { id: string; awb: string }[] }) {
+export function InvoiceParticularsControls({ id, status, defaultState, defaultEmail, eInvoiceRequested, issuePending, missingLines }: { id: string; status: string; defaultState?: string; defaultEmail?: string; eInvoiceRequested?: boolean; issuePending?: boolean; missingLines: { id: string; awb: string }[] }) {
   const [state, action, pending] = useActionState(changeManagedInvoiceAction, { ok: false });
   const codes = Object.entries(GST_STATES).map(([code, name]) => <option key={code} value={code}>{name} ({code})</option>);
   return <div className="space-y-3 print:hidden">
@@ -23,13 +23,14 @@ export function InvoiceParticularsControls({ id, status, defaultState, defaultEm
         <label className="block"><input type="checkbox" name="forwardCharge" value="yes" required/> Confirm forward charge applies</label>
         <label className="block"><input type="checkbox" name="verified" value="yes" required/> Verify buyer, seller, SAC, place of supply and tax treatment</label>
       </> : <>
-        {eInvoiceRequested && <><label className="block">IRN<input className="input" name="irn" pattern="[a-fA-F0-9]{64}" maxLength={64} required/></label>
+        {issuePending && <p role="status">Accounting publication is pending. Retry the same invoice after checking Accounting. Its particulars are locked.</p>}
+        {eInvoiceRequested && !issuePending && <><label className="block">IRN<input className="input" name="irn" pattern="[a-fA-F0-9]{64}" maxLength={64} required/></label>
         <label className="block">Signed e-invoice QR PNG<input type="file" name="signedQr" accept="image/png" required/></label></>}
         <label className="block"><input type="checkbox" name="verified" value="yes" required/> I verified the invoice and any required IRN and signed QR</label>
       </>}
-      <button className="btn-outline" disabled={pending}>{status === "DRAFT" ? "Prepare and reserve invoice number" : "Issue invoice"}</button>
+      <button className="btn-outline" disabled={pending}>{status === "DRAFT" ? "Prepare and reserve invoice number" : issuePending ? "Retry Accounting publication" : "Issue invoice"}</button>
     </form>
-    {status === "REVIEW" && <form action={action}><input type="hidden" name="invoiceId" value={id}/><input type="hidden" name="operation" value="VOID"/>
+    {status === "REVIEW" && !issuePending && <form action={action}><input type="hidden" name="invoiceId" value={id}/><input type="hidden" name="operation" value="VOID"/>
       <label><input type="checkbox" name="verified" value="yes" required/> Retain this number as void</label> <button className="btn-outline" disabled={pending}>Void preparation</button></form>}
     {state.error && <p role="alert">{state.error}</p>}{state.message && <p role="status">{state.message}</p>}
   </div>;

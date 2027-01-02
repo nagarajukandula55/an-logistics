@@ -22,6 +22,7 @@ import { dispatchOrderStatusNotifications } from "@/lib/webhooks";
 // tenant rather than always falling back to the default price list.
 const bookingSchema = z.object({
     bookingKey: z.string().uuid(),
+    shipmentType: z.enum(["DOC", "NON_DOC"]),
     pickupContactName: z.string().trim().min(2).max(100),
     pickupContactPhone: z.string().regex(/^(?:\+91)?[6-9]\d{9}$/),
     pickupCity: z.string().min(2).max(100),
@@ -80,7 +81,7 @@ export async function createCustomerBookingAction(_prev: CreateCustomerBookingSt
         return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
     }
     const data = parsed.data;
-    const weight = calculateVolumetricWeight({ actualWeightKg: data.weightKg, lengthCm: data.lengthCm, widthCm: data.widthCm, heightCm: data.heightCm });
+    const weight = calculateVolumetricWeight({ actualWeightKg: data.weightKg, lengthCm: data.shipmentType === "NON_DOC" ? data.lengthCm : undefined, widthCm: data.shipmentType === "NON_DOC" ? data.widthCm : undefined, heightCm: data.shipmentType === "NON_DOC" ? data.heightCm : undefined });
     const today = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
     if(data.pickupDate < today) return {ok:false,error:"Choose today or a future pickup date."};
     const customer = await prisma.customer.findUnique({ where: { id: customerId }, include: { onboardingApplication: true, allowedCouriers: true } });
@@ -102,12 +103,12 @@ export async function createCustomerBookingAction(_prev: CreateCustomerBookingSt
     const partner = branch.courierPartner;
     const commission = await getEffectiveCommission(partner.id, partner);
     const zone = determineZone(data.pickupPincode, data.deliveryPincode);
-    const signedSell = await getSignedCustomerSellPrice(customerId, zone, weight.chargeableWeightKg);
+    const signedSell = await getSignedCustomerSellPrice(customerId, zone, weight.chargeableWeightKg, data.shipmentType);
     if (signedSell?.hasSignedAgreement && signedSell.price <= 0)
         return { ok: false, error: "Your signed rate card has no matching zone and weight slab for this shipment. Please contact your account manager." };
     const sell = signedSell?.hasSignedAgreement
         ? signedSell
-        : await getSellPrice(tenantId, zone, weight.chargeableWeightKg, customerId, null, partner.id);
+        : await getSellPrice(tenantId, zone, weight.chargeableWeightKg, customerId, null, partner.id, data.shipmentType);
     if (!sell)
         return { ok: false, error: "No agreed rate covers this shipment. Please contact your account manager." };
     const agreedPriceAmount = sell.price;
@@ -151,7 +152,7 @@ export async function createCustomerBookingAction(_prev: CreateCustomerBookingSt
             data: {
                 bookingKey: data.bookingKey,
                 bookingState: provider.createShipment ? "SUBMITTING" : "MANUAL_REVIEW",
-                shipmentDetails: { pickupCity: data.pickupCity, pickupState: data.pickupState, deliveryCity: data.deliveryCity, deliveryState: data.deliveryState, lengthCm: data.lengthCm, widthCm: data.widthCm, heightCm: data.heightCm, actualWeightKg: data.weightKg, volumetricWeightKg: weight.volumetricWeightKg, chargeableWeightKg: weight.chargeableWeightKg, volumetricDivisor: weight.divisor, declaredValue: data.declaredValue, invoiceNumber: data.invoiceNumber, ewayBill: data.ewayBill, pickupDate: data.pickupDate, goodsConsentAt: new Date().toISOString() },
+                shipmentDetails: { shipmentType: data.shipmentType, pickupCity: data.pickupCity, pickupState: data.pickupState, deliveryCity: data.deliveryCity, deliveryState: data.deliveryState, lengthCm: data.lengthCm, widthCm: data.widthCm, heightCm: data.heightCm, actualWeightKg: data.weightKg, volumetricWeightKg: weight.volumetricWeightKg, chargeableWeightKg: weight.chargeableWeightKg, volumetricDivisor: weight.divisor, declaredValue: data.declaredValue, invoiceNumber: data.invoiceNumber, ewayBill: data.ewayBill, pickupDate: data.pickupDate, goodsConsentAt: new Date().toISOString() },
                 packageDescription: data.packageDescription,
                 trackingCode: generateTrackingCode(),
                 tenantId,
