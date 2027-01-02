@@ -82,7 +82,10 @@ export async function saveTelegramConfig(updates: Partial<TelegramIntegrationCon
 
 export async function getIntegrationStatus() {
   const [email, telegram] = await Promise.all([getEmailConfig(), getTelegramConfig()]);
+  const driveVariables = ["GOOGLE_DRIVE_CLIENT_ID", "GOOGLE_DRIVE_CLIENT_SECRET", "GOOGLE_DRIVE_REFRESH_TOKEN", "GOOGLE_DRIVE_FOLDER_ID"] as const;
+  const missingDriveVariables = driveVariables.filter(name => !process.env[name]);
   return {
+    drive: { configured: missingDriveVariables.length === 0, missingVariables: missingDriveVariables },
     email: { configured: Boolean(email.resendApiKey && email.emailFrom), source: email.source, sender: email.emailFrom, hasApiKey: Boolean(email.resendApiKey), hasReplyTo: Boolean(email.emailReplyTo) },
     telegram: { configured: Boolean(telegram.botToken && telegram.botUsername), source: telegram.source, botUsername: telegram.botUsername, hasToken: Boolean(telegram.botToken), hasWebhookSecret: Boolean(telegram.webhookSecret), opsGroupChatId: telegram.opsGroupChatId },
   };

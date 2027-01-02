@@ -7,6 +7,7 @@ import { Field, Input } from "@/components/ui/Field";
 import { saveEmailIntegrationAction, saveTelegramIntegrationAction, testResendIntegrationAction, testTelegramIntegrationAction, configureTelegramWebhookAction, checkTelegramConnectionAction, migrateShipmentDocumentsToDriveAction, migrateInvoiceQrToDriveAction } from "@/lib/actions/admin-integrations";
 
 type Status = {
+  drive: { configured: boolean; missingVariables: string[] };
   email: { configured: boolean; source: string; sender: string; hasApiKey: boolean; hasReplyTo: boolean };
   telegram: { configured: boolean; source: string; botUsername: string; hasToken: boolean; hasWebhookSecret: boolean; opsGroupChatId: string };
 };
@@ -30,9 +31,10 @@ export function IntegrationSettingsPanel({ status, webhookUrl }: { status: Statu
   return <div className="flex flex-col gap-8">
     <section className="flex flex-col gap-3">
       <h3 className="font-semibold text-ink">Google Drive document storage</h3>
+      <p className={`text-sm ${status.drive.configured ? "text-success" : "text-danger"}`}>Status: {status.drive.configured ? "Configured in this deployment" : `Not configured in this deployment. Missing: ${status.drive.missingVariables.join(", ")}. Add these variables to this deployment environment in Vercel, then redeploy.`}</p>
       <p className="text-sm text-ink-2">New shipment documents are saved to the configured Drive folder. Migrate up to three older database files per run. Copies are verified before database bytes are removed.</p>
-      <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" loading={pending} onClick={() => run(() => migrateShipmentDocumentsToDriveAction())}>Migrate and verify older documents</Button>
-        <Button type="button" variant="secondary" loading={pending} onClick={() => run(() => migrateInvoiceQrToDriveAction())}>Migrate and verify invoice QR images</Button></div>
+      <div className="flex flex-wrap gap-2"><Button type="button" variant="secondary" loading={pending} disabled={!status.drive.configured} onClick={() => run(() => migrateShipmentDocumentsToDriveAction())}>Migrate and verify older documents</Button>
+        <Button type="button" variant="secondary" loading={pending} disabled={!status.drive.configured} onClick={() => run(() => migrateInvoiceQrToDriveAction())}>Migrate and verify invoice QR images</Button></div>
     </section>
     <section className="flex flex-col gap-4">
       <div><h3 className="font-semibold text-ink">Resend email</h3><p className="text-sm text-ink-2">Use Resend for agreements, notifications, and custom customer emails to any valid recipient address.</p></div>
