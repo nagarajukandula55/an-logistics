@@ -13,7 +13,6 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     try { await syncAnyPay(id); invoice = await prisma.managedInvoice.findFirst({ where, include: { lines: true } }) ?? invoice; } catch {}
   }
   return <><a href="/portal/managed" className="text-accent print:hidden">Back to portal</a>
-    {invoice.invoicePdfDriveFileId && <a href={`/api/managed-invoice-pdf/${invoice.id}`} className="ml-4 text-accent print:hidden">Download invoice PDF</a>}
     {invoice.status === "PAID" ? <p className="print:hidden">Payment verified</p> : invoice.accountingCheckoutUrl
       ? <a className="ml-4 text-accent underline print:hidden" href={invoice.accountingCheckoutUrl} target="_blank" rel="noopener noreferrer">Pay with ANy Pay</a>
       : <p className="print:hidden">Payment link pending. Contact AN Logistics.</p>}

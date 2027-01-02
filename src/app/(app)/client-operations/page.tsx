@@ -121,7 +121,7 @@ export default async function ClientOperationsPage({ searchParams }: { searchPar
         <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Online agreements</h2>
           <ManagedAgreementControls customerId={customer.id} agreements={agreements}/></section>
         <section className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Billing settings and invoice drafts</h2><BillingSetup customerId={customer.id} customer={billing} rate={billing.managedRate} cycle={billing.managedBillingCycle} hasCutover={!!billing.managedBillingCutoverAt} bizFlow={!!billing.bizFlowConnection}/></section>
-        <section id="invoices" className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Invoices</h2>{invoices.map(i => <details key={i.id} className="border-t border-border py-3"><summary className="cursor-pointer">{i.number} · {i.status}</summary><ManagedInvoiceView invoice={i}/>
+        <section id="invoices" className="rounded-card border border-border bg-surface p-5"><h2 className="h-section mb-4">Invoices</h2>{invoices.map(i => <details key={i.id} className="border-t border-border py-3"><summary className="cursor-pointer">{i.number} · {i.status}</summary><ManagedInvoiceView invoice={i} allowPrint/>
           {["ISSUED", "PAID"].includes(i.status) && <SendInvoice id={i.id} hasPdf={Boolean(i.invoicePdfDriveFileId)}/>}
           {i.paymentClaimRef && <p className="text-sm">Partner payment claim {i.paymentClaimMethod} · {i.paymentClaimRef} {i.status === "ISSUED" && "· Awaiting bank verification"}</p>}
           {i.status === "ISSUED" && !i.paymentClaimRef && <AnyPayInvoiceControls invoiceId={i.id} linked={!!i.accountingInvoiceId}/>}
