@@ -10,7 +10,8 @@ export type LogisticsInvoiceDocumentData = {
     shipments?: { awb: string; bookedDate: string; destination: string }[] } | null;
   subtotal: number; tax: number; total: number; paymentRef?: string | null;
   lines: { awb: string; chargeableKg: number; amountPaisa: number; taxPaisa: number; taxBasisPoints: number;
-    insurancePaisa?: number | null; extrasPaisa?: number | null; deliveryAddress?: string | null; pricingNote?: string | null }[];
+    insurancePaisa?: number | null; extrasPaisa?: number | null; deliveryAddress?: string | null; pricingNote?: string | null;
+    steps?: number; stepKg?: number; pricePerStepPaisa?: number }[];
 };
 
 const styles = `
@@ -120,10 +121,20 @@ export function LogisticsInvoiceDocument({ data: d, printControl }: { data: Logi
     <div className="li-signatures"><div>Customer Signature</div><div>Authorized Signatory · AN Logistics</div></div>
     <div className="li-note"><b>Declaration</b><div>Certified that the particulars given above are true and correct.</div></div>
     <div className="li-footer">AN Logistics · a unit of AN Group</div>
-    {!!d.details?.shipments?.length && <div className="li-note li-annexure"><div className="li-section">Shipment Annexure · {d.number}</div>
-      <table><thead><tr><th>#</th><th>Reference</th><th>Date</th><th>Destination</th><th>Chargeable kg</th><th>Taxable</th></tr></thead>
-        <tbody>{d.details.shipments.map((s, i) => { const line = d.lines.find(l => l.awb === s.awb); if (!line) return null;
-          return <tr key={s.awb}><td>{i + 1}</td><td>{s.awb}</td><td>{s.bookedDate}</td><td>{s.destination}</td><td>{line.chargeableKg}</td><td>{money(line.amountPaisa)}</td></tr>;
-        })}</tbody></table></div>}
+    {!!d.lines.length && <div className="li-note li-annexure"><div className="li-section">Shipment and Charge Calculation Annexure · {d.number}</div>
+      <table><thead><tr><th>#</th><th>Reference</th><th>Date / destination</th><th>Chargeable kg</th><th>Rate basis</th>
+        <th>Freight</th><th>Insurance</th><th>Extras</th></tr></thead>
+        <tbody>{d.lines.map((line, i) => {
+          const shipment = d.details?.shipments?.find(s => s.awb === line.awb);
+          const freight = line.amountPaisa - (line.insurancePaisa ?? 0) - (line.extrasPaisa ?? 0);
+          const hasRateSteps = line.steps != null && line.stepKg != null && line.pricePerStepPaisa != null &&
+            line.steps * line.pricePerStepPaisa === freight;
+          return <tr key={line.awb}><td>{i + 1}</td><td>{line.awb}</td><td>{shipment?.bookedDate || "—"}<br/>{shipment?.destination || "—"}</td>
+            <td>{line.chargeableKg}</td><td>{hasRateSteps ? `${line.steps} × ${line.stepKg} kg @ ${money(line.pricePerStepPaisa!)}` : "Approved quote"}</td>
+            <td>{money(freight)}</td><td>{money(line.insurancePaisa ?? 0)}</td><td>{money(line.extrasPaisa ?? 0)}</td></tr>;
+        })}</tbody></table>
+      <table><thead><tr><th>Reference</th><th>Taxable</th><th>GST</th><th>Total</th></tr></thead>
+        <tbody>{d.lines.map(line => <tr key={line.awb}><td>{line.awb}</td><td>{money(line.amountPaisa)}</td>
+          <td>{line.taxBasisPoints / 100}% · {money(line.taxPaisa)}</td><td>{money(line.amountPaisa + line.taxPaisa)}</td></tr>)}</tbody></table></div>}
   </article>;
 }

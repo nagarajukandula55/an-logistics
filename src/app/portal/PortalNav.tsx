@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { FileText, LogOut, Package, Truck, WalletCards } from "lucide-react";
+import { BookOpen, FileText, LogOut, Package, Truck, WalletCards } from "lucide-react";
 import { signOutAction } from "@/lib/actions/auth-signout";
 
 const links = [
@@ -11,6 +11,7 @@ const links = [
   { href: "/portal/book", label: "Book a shipment", icon: Truck },
   { href: "/portal/wallet", label: "Wallet", icon: WalletCards },
   { href: "/portal/invoices", label: "Invoices", icon: FileText },
+  { href: "/guide", label: "Operations guide", icon: BookOpen },
 ];
 
 export function PortalNav({ userName, managed }: { userName: string; managed: boolean }) {
