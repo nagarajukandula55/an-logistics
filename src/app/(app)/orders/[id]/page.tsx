@@ -12,6 +12,7 @@ import { StatusControls } from "./StatusControls";
 import { PodPanel } from "./PodPanel";
 import { requireTenantSession } from "@/lib/tenant";
 import { ManualBookingPanel } from "./ManualBookingPanel";
+import { CourierDocumentUpload } from "./CourierDocumentUpload";
 
 export default async function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -177,6 +178,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                     </div>
                   )}
                   {(order.bookingState === "MANUAL_REVIEW" || order.bookingState === "RECONCILIATION_REQUIRED" || (order.bookingState === null && order.courierPartner.integrationType === "MANUAL")) && <ManualBookingPanel orderId={order.id} currentState={order.bookingState} />}
+                  {order.bookingState === "CONFIRMED" && isStaff && <CourierDocumentUpload orderId={order.id} />}
                 </div>
               ) : needsDispatch ? (
                 <div className="flex flex-col gap-6">
