@@ -128,7 +128,7 @@ export async function generateCustomerInvoiceAction(_prev: ActionState, formData
     : await prisma.order.findMany({ where: { customerId: parsed.data.customerId, status: OrderStatus.DELIVERED, createdAt: { gte: from, lte: to }, id: { notIn: invoiced } }, orderBy: { createdAt: "asc" } });
   if (parsed.data.billingMode === "PER_SHIPMENT" && !parsed.data.orderId) return { ok: false, error: "Select the shipment to invoice" };
   if (!orders.length) return { ok: false, error: "No unbilled delivered orders for this account" };
-  const pending = orders.find(order => order.courierPartnerId && parsed.data.billingMode !== "PER_SHIPMENT" && getCourierBillingReview(order.shipmentDetails)?.status !== "APPROVED");
+  const pending = orders.find(order => order.courierPartnerId && getCourierBillingReview(order.shipmentDetails)?.status !== "APPROVED");
   if (pending) return { ok: false, error: `Review and approve the courier bill for ${pending.trackingCode} before raising this invoice.` };
   const amountFor = (order: typeof orders[number]) => {
     const review = getCourierBillingReview(order.shipmentDetails);
