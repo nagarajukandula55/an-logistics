@@ -231,6 +231,10 @@ export async function advanceOrderStatusAction(formData: FormData) {
     }
   }
 
+  if (status === OrderStatus.PICKED_UP && order.courierPartnerId && order.bookingState !== "CONFIRMED") {
+    throw new Error("Confirm the courier booking and docket before marking this shipment picked up.");
+  }
+
   const isTerminal = status === OrderStatus.DELIVERED || status === OrderStatus.FAILED || status === OrderStatus.CANCELLED;
 
   const [, event] = await prisma.$transaction(async (tx) => {
@@ -273,9 +277,10 @@ export async function completeManualCourierBookingAction(formData: FormData) {
   const parsed = manualBookingSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid booking details");
   const { orderId, providerRef, labelUrl, note } = parsed.data;
-  const order = await prisma.order.findUnique({ where: { id: orderId } });
+  const order = await prisma.order.findUnique({ where: { id: orderId }, include: { courierPartner: true } });
   if (!order || !order.courierPartnerId) throw new Error("Order or courier assignment not found");
-  if ((order.status !== OrderStatus.CREATED && order.status !== OrderStatus.ASSIGNED) || !["MANUAL_REVIEW", "RECONCILIATION_REQUIRED"].includes(order.bookingState ?? "")) {
+  const legacyManualAssignment = order.bookingState === null && order.status === OrderStatus.ASSIGNED && order.courierPartner?.integrationType === "MANUAL";
+  if ((order.status !== OrderStatus.CREATED && order.status !== OrderStatus.ASSIGNED) || (!legacyManualAssignment && !["MANUAL_REVIEW", "RECONCILIATION_REQUIRED"].includes(order.bookingState ?? ""))) {
     throw new Error("This shipment is not awaiting manual courier booking review.");
   }
   const event = await prisma.$transaction(async (tx) => {

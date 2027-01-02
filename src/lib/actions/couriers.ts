@@ -431,6 +431,7 @@ export async function assignOrderToCourierAction(formData: FormData) {
         courierBranchId: branch.id,
         selectedProviderCourierId: providerCourierId || null,
         assignmentMethod: OrderAssignmentMethod.MANUAL,
+        bookingState: partner.integrationType === CourierIntegrationType.MANUAL ? "MANUAL_REVIEW" : null,
         platformFeeAmount,
         chargedAmount,
         taxAmount,

@@ -176,7 +176,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                       <p className="text-ink tabular">₹{order.platformFeeAmount.toFixed(2)}</p>
                     </div>
                   )}
-                  {(order.bookingState === "MANUAL_REVIEW" || order.bookingState === "RECONCILIATION_REQUIRED") && <ManualBookingPanel orderId={order.id} currentState={order.bookingState} />}
+                  {(order.bookingState === "MANUAL_REVIEW" || order.bookingState === "RECONCILIATION_REQUIRED" || (order.bookingState === null && order.courierPartner.integrationType === "MANUAL")) && <ManualBookingPanel orderId={order.id} currentState={order.bookingState} />}
                 </div>
               ) : needsDispatch ? (
                 <div className="flex flex-col gap-6">
@@ -201,7 +201,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
                 <h2 className="h-section">Advance status</h2>
               </CardHeader>
               <CardBody>
-                <StatusControls orderId={order.id} currentStatus={order.status} cancellationBlocked={cancellationBlocked} />
+                {order.courierPartnerId && order.status === OrderStatus.ASSIGNED && order.bookingState !== "CONFIRMED"
+                  ? <p className="text-sm text-ink-2">Confirm the courier booking and docket before marking pickup.</p>
+                  : <StatusControls orderId={order.id} currentStatus={order.status} cancellationBlocked={cancellationBlocked} />}
               </CardBody>
             </Card>
           )}
