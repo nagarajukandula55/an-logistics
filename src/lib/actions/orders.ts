@@ -43,6 +43,24 @@ export type CreateOrderState = {
   message?: string;
 };
 
+export async function searchOrderOptions(kind: "tenants" | "customers", query: string, page: number, selectedTenantId?: string) {
+  const { tenantId, isStaff } = await requireTenantSession();
+  const q = String(query ?? "").trim().slice(0, 100);
+  const index = Number.isSafeInteger(page) && page >= 0 ? Math.min(page, 100000) : 0;
+  const paging = { skip: index * 25, take: 26 };
+  if (kind === "tenants") {
+    if (!isStaff) throw new Error("Internal access required.");
+    const rows = await prisma.tenant.findMany({ where: q ? { name: { contains: q, mode: "insensitive" } } : {},
+      orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true }, ...paging });
+    return { rows: rows.slice(0, 25), hasNext: rows.length > 25 };
+  }
+  const scope = isStaff && selectedTenantId ? selectedTenantId : tenantId;
+  const rows = await prisma.customer.findMany({ where: { tenantId: scope, isActive: true,
+    ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { phone: { contains: q } }] } : {}) },
+    orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true, phone: true, tenantId: true }, ...paging });
+  return { rows: rows.slice(0, 25), hasNext: rows.length > 25 };
+}
+
 export async function createOrderAction(_prev: CreateOrderState, formData: FormData): Promise<CreateOrderState> {
   const { tenantId, isStaff } = await requireTenantSession();
 

@@ -31,7 +31,8 @@ export default async function SettingsPage() {
     { label: "Zoho Sign", ready: Boolean(process.env.ZOHO_SIGN_CLIENT_ID && process.env.ZOHO_SIGN_CLIENT_SECRET && process.env.ZOHO_SIGN_REFRESH_TOKEN), href: null },
     { label: "Google Drive", ready: Boolean(process.env.GOOGLE_DRIVE_CLIENT_ID && process.env.GOOGLE_DRIVE_CLIENT_SECRET && process.env.GOOGLE_DRIVE_REFRESH_TOKEN && process.env.GOOGLE_DRIVE_FOLDER_ID), href: null },
     { label: "Tracking scheduler", ready: Boolean(process.env.CRON_SECRET), href: null },
-    { label: "Accounting", ready: Boolean(process.env.ACCOUNTING_API_URL && process.env.ACCOUNTING_API_KEY), href: null },
+    { label: "Managed invoices / ANy Pay", ready: Boolean(process.env.AN_ACCOUNTING_URL?.trim() && process.env.AN_ACCOUNTING_API_KEY?.trim() && process.env.AN_ACCOUNTING_BUSINESS_ID?.trim()), href: null },
+    { label: "Legacy invoice accounting sync", ready: Boolean(process.env.ACCOUNTING_API_URL?.trim() && process.env.ACCOUNTING_API_KEY?.trim()), href: null },
     { label: "Central wallet", ready: Boolean(process.env.WALLET_API_URL && process.env.WALLET_API_KEY), href: null },
     { label: "Payment instructions", ready: payment.source !== "missing", href: "/settings/payment" },
   ];
