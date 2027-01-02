@@ -33,6 +33,7 @@ function setup(overrides = {}) {
     return { ok: true, json: async () => body };
   };
   const api = load("any-pay-accounting", { "server-only": {}, "@/lib/prisma": { prisma },
+    "@/lib/managed-document-storage": { hydrateInvoiceDriveAssets: async details => details },
     "@/lib/gst-state-codes": states, "@/lib/any-pay-validation": validation, "@/lib/managed-notifications": { queueManagedEvent: async () => {} } },
     { fetch, process: { env: { AN_ACCOUNTING_URL: "https://accounts.example.com", AN_ACCOUNTING_API_KEY: "secret", AN_ACCOUNTING_BUSINESS_ID: "business" } } });
   return { api, calls, updates };
@@ -44,6 +45,8 @@ test("publishes a matching invoice with GST-exclusive lines and links only the a
   assert.equal(body.expectedTotalPaisa, 11800);
   assert.equal(body.lines[0].rate, 100);
   assert.equal(body.lines[0].gstRatePercent, 18);
+  assert.equal(body.logisticsDocument.sacCode, "9965");
+  assert.equal(body.logisticsDocument.lines[0].awb, "123");
   assert.equal(updates[0].data.accountingInvoiceId, "acc1");
   await assert.rejects(setup({ checkout: { checkoutUrl: "https://evil.example/pay/acc1/" + "a".repeat(43) } }).api.publishAnyPay(invoice));
 });
