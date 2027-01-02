@@ -16,7 +16,7 @@ export function readCourierBillRows(name: string, bytes: Buffer): CourierBillRow
     const courierCharge = Number(row.courier_charge);
     const surcharge = row.surcharge ? Number(row.surcharge) : 0;
     if (!Number.isFinite(billedWeightKg) || billedWeightKg <= 0 || billedWeightKg > 1000) throw new Error(`Row ${line}: billed_weight_kg must be 0–1,000 kg.`);
-    if (![courierCharge, surcharge].every(value => Number.isFinite(value) && value >= 0 && value <= 10_000_000)) throw new Error(`Row ${line}: courier_charge and surcharge must be nonnegative numbers.`);
+    if (!row.courier_charge || ![courierCharge, surcharge].every(value => Number.isFinite(value) && value >= 0 && value <= 10_000_000)) throw new Error(`Row ${line}: courier_charge is required; charges must be nonnegative numbers.`);
     const billedAt = importDate(row.billed_at ?? "");
     if (!billedAt || billedAt.getTime() > Date.now() + 86_400_000) throw new Error(`Row ${line}: enter a valid billed_at date.`);
     const rawType = (row.shipment_type ?? "").trim().toUpperCase().replace(/[\s-]+/g, "_");
@@ -34,5 +34,5 @@ export function getCourierBillingReview(details: unknown): CourierBillingReview 
   const value = (details as Record<string, unknown>).billingReview;
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const review = value as CourierBillingReview;
-  return (review.status === "PENDING" || review.status === "APPROVED") && Number.isFinite(review.billedWeightKg) && Number.isFinite(review.proposedCustomerAmount) ? review : null;
+  return (review.status === "PENDING" || review.status === "APPROVED") && Number.isFinite(review.billedWeightKg) && Number.isFinite(review.proposedCustomerAmount) && (review.status !== "APPROVED" || Number.isFinite(review.approvedCustomerAmount)) ? review : null;
 }
