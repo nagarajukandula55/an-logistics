@@ -275,9 +275,12 @@ export async function completeManualCourierBookingAction(formData: FormData) {
   const { orderId, providerRef, labelUrl, note } = parsed.data;
   const order = await prisma.order.findUnique({ where: { id: orderId } });
   if (!order || !order.courierPartnerId) throw new Error("Order or courier assignment not found");
+  if ((order.status !== OrderStatus.CREATED && order.status !== OrderStatus.ASSIGNED) || !["MANUAL_REVIEW", "RECONCILIATION_REQUIRED"].includes(order.bookingState ?? "")) {
+    throw new Error("This shipment is not awaiting manual courier booking review.");
+  }
   const event = await prisma.$transaction(async (tx) => {
     const updated = await tx.order.update({
-      where: { id: orderId },
+      where: { id: orderId, status: order.status, bookingState: order.bookingState, courierPartnerId: order.courierPartnerId },
       data: {
         providerRef,
         providerLabelUrl: labelUrl || null,
