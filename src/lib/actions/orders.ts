@@ -317,6 +317,8 @@ export async function capturePodAction(formData: FormData) {
   const order = await prisma.order.findUnique({ where: { id: orderId } });
   if (!order || (!isStaff && order.tenantId !== tenantId)) throw new Error("Order not found");
 
+  if (order.status !== OrderStatus.OUT_FOR_DELIVERY) throw new Error("Proof of delivery is only available when the shipment is out for delivery.");
+
   let photoUrl: string | null = null;
   if (photo instanceof File && photo.size > 0 && isGoogleDriveConfigured()) {
     if (photo.size > 25 * 1024 * 1024) throw new Error("POD photo is larger than the 25 MB limit");
@@ -331,7 +333,7 @@ export async function capturePodAction(formData: FormData) {
     });
 
     const updated = await tx.order.update({
-      where: { id: orderId },
+      where: { id: orderId, status: OrderStatus.OUT_FOR_DELIVERY },
       data: {
         status: OrderStatus.DELIVERED,
         statusEvents: { create: { status: OrderStatus.DELIVERED, note: `Delivered — signed by ${signedByName}` } },
