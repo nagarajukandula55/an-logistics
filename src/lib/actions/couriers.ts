@@ -346,7 +346,7 @@ export async function assignOrderToCourierAction(formData: FormData) {
 
   const order = await prisma.order.findUnique({ where: { id: orderId } });
   if (!order || (!isStaff && order.tenantId !== session.user.tenantId)) throw new Error("Order not found");
-  if (order.driverId || order.courierPartnerId) throw new Error("Order is already assigned");
+  if (order.status !== OrderStatus.CREATED || order.driverId || order.courierPartnerId) throw new Error("Only an unassigned, created order can be dispatched.");
 
   const branch = await prisma.courierBranch.findUnique({
     where: { id: courierBranchId },
@@ -424,7 +424,7 @@ export async function assignOrderToCourierAction(formData: FormData) {
     }
 
     await tx.order.update({
-      where: { id: orderId },
+      where: { id: orderId, status: OrderStatus.CREATED, driverId: null, courierPartnerId: null },
       data: {
         fulfillmentType: OrderFulfillmentType.COURIER_PARTNER,
         courierPartnerId: partner.id,

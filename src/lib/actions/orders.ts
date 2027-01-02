@@ -168,11 +168,18 @@ export async function assignDriverVehicleAction(formData: FormData) {
 
   const order = await prisma.order.findUnique({ where: { id: orderId } });
   if (!order || (!isStaff && order.tenantId !== tenantId)) throw new Error("Order not found");
-  if (order.driverId) throw new Error("Order is already assigned");
+  if (order.status !== OrderStatus.CREATED || order.driverId || order.courierPartnerId) throw new Error("Only an unassigned, created order can be dispatched.");
+
+  const [driver, vehicle] = await Promise.all([
+    prisma.driver.findUnique({ where: { id: driverId }, include: { user: { select: { isActive: true } } } }),
+    prisma.vehicle.findUnique({ where: { id: vehicleId } }),
+  ]);
+  if (!driver || !vehicle || driver.tenantId !== order.tenantId || vehicle.tenantId !== order.tenantId) throw new Error("Driver and vehicle must belong to the shipment's tenant.");
+  if (!driver.user.isActive || driver.status !== "AVAILABLE" || vehicle.status !== "AVAILABLE") throw new Error("Driver and vehicle must both be available.");
 
   await prisma.$transaction([
     prisma.order.update({
-      where: { id: orderId },
+      where: { id: orderId, status: OrderStatus.CREATED, driverId: null, courierPartnerId: null },
       data: {
         driverId,
         vehicleId,
@@ -182,8 +189,8 @@ export async function assignDriverVehicleAction(formData: FormData) {
         },
       },
     }),
-    prisma.driver.update({ where: { id: driverId }, data: { status: "ON_TRIP", vehicleId } }),
-    prisma.vehicle.update({ where: { id: vehicleId }, data: { status: "ON_TRIP" } }),
+    prisma.driver.update({ where: { id: driverId, status: "AVAILABLE", tenantId: order.tenantId }, data: { status: "ON_TRIP", vehicleId } }),
+    prisma.vehicle.update({ where: { id: vehicleId, status: "AVAILABLE", tenantId: order.tenantId }, data: { status: "ON_TRIP" } }),
   ]);
 
   revalidatePath(`/orders/${orderId}`);
